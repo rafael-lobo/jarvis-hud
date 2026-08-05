@@ -39,13 +39,6 @@ export function useHermesStream(
           setStreamState('thinking')
           break
 
-        case 'reasoning.delta':
-          if (payload?.text) {
-            textBufRef.current += payload.text
-            flushText()
-          }
-          break
-
         case 'message.delta':
           if (payload?.text) {
             textBufRef.current += payload.text
@@ -53,6 +46,12 @@ export function useHermesStream(
             stateRef.current = 'streaming'
             setStreamState('streaming')
           }
+          break
+
+        // Never surface model reasoning/thinking deltas — only the final
+        // assistant message should be shown via streamingText.
+        case 'reasoning.delta':
+        case 'thinking.delta':
           break
 
         case 'tool.start':

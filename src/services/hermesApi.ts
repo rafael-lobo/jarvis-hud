@@ -1,7 +1,7 @@
 import type { LogEntry, HermesConfig } from '../types'
 
 const defaultConfig: HermesConfig = {
-  baseUrl: 'http://localhost:8000',
+  baseUrl: '',
   wsUrl: 'ws://localhost:8000',
   sessionId: '20260805_022205_5e5b48a7',
   authToken: ''
@@ -24,7 +24,7 @@ export async function fetchAuthToken(): Promise<string> {
 
   tokenFetchPromise = (async () => {
     try {
-      const res = await fetch(`${config.baseUrl}/`)
+      const res = await fetch('/__hermes')
       if (!res.ok) throw new Error(`Failed to fetch dashboard: ${res.status}`)
       const html = await res.text()
       const match = html.match(/__HERMES_SESSION_TOKEN__="([^"]+)"/)

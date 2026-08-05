@@ -144,9 +144,11 @@ export function useHermesWs() {
             newSession()
           }
 
-          const loggableEvents = ['message.start', 'message.delta', 'message.complete',
-                                 'tool.start', 'tool.complete', 'turn.start', 'turn.end',
-                                 'status.update', 'error']
+          // Only log tool/status/error events to terminal. message.delta and
+          // message.complete are NOT logged here — useHermesStream accumulates
+          // them into streamingText for live display, so logging them here too
+          // would duplicate every token.
+          const loggableEvents = ['tool.start', 'tool.complete', 'status.update', 'error']
           if (loggableEvents.includes(type)) {
             log('data', payload?.text || JSON.stringify(payload))
           }

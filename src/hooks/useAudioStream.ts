@@ -1,5 +1,5 @@
 import { useRef, useCallback, useState } from 'react'
-import { getHermesConfig } from '../services/hermesApi'
+import { getHermesConfig, fetchAuthToken } from '../services/hermesApi'
 
 export function useAudioStream() {
   const [isStreaming, setIsStreaming] = useState(false)
@@ -9,7 +9,13 @@ export function useAudioStream() {
   const streamRef = useRef<MediaStream | null>(null)
 
   const cleanup = useCallback(() => {
-    mediaRecorderRef.current?.stop()
+    // Guard against calling stop() on an already-inactive recorder: this
+    // cleanup runs from inside onstop, where the state is already 'inactive'
+    // and stop() would throw InvalidStateError, aborting transcription.
+    const recorder = mediaRecorderRef.current
+    if (recorder && recorder.state !== 'inactive') {
+      recorder.stop()
+    }
     mediaRecorderRef.current = null
     streamRef.current?.getTracks().forEach((t) => t.stop())
     streamRef.current = null
@@ -49,30 +55,41 @@ export function useAudioStream() {
     return new Promise((resolve) => {
       const recorder = mediaRecorderRef.current!
       recorder.onstop = async () => {
-        const blob = new Blob(audioChunksRef.current, { type: 'audio/webm' })
-        // Clean up after capturing the blob, before async ops
-        cleanup()
-        const base64 = await blobToBase64(blob)
-        const dataUrl = `data:audio/webm;base64,${base64}`
-        
         try {
+          // Capture the blob from the accumulated chunks BEFORE cleanup clears
+          // the ref. Guard the whole body so resolve() always fires.
+          const blob = new Blob(audioChunksRef.current, { type: 'audio/webm' })
+          cleanup()
+          if (!blob.size) {
+            console.error('Transcribe error: captured empty audio blob')
+            setIsStreaming(false)
+            resolve(null)
+            return
+          }
+
+          const base64 = await blobToBase64(blob)
+          const dataUrl = `data:audio/webm;base64,${base64}`
+
           const config = getHermesConfig()
+          if (!config.authToken) {
+            await fetchAuthToken()
+          }
           const res = await fetch(`${config.baseUrl}/api/audio/transcribe`, {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
-              'Authorization': `Bearer ${config.authToken}`,
+              'Authorization': `Bearer ${getHermesConfig().authToken}`,
             },
-            body: JSON.stringify({ data_url: dataUrl }),
+            body: JSON.stringify({ data_url: dataUrl, mime_type: 'audio/webm' }),
           })
-          
+
           if (res.ok) {
             const data = await res.json()
-            const transcript = data.text || data.transcript || ''
+            const transcript = data.transcript || data.text || ''
             setIsStreaming(false) // Reset streaming state after transcription
             resolve(transcript)
           } else {
-            console.error('Transcribe failed:', res.status)
+            console.error('Transcribe failed:', res.status, await res.text().catch(() => ''))
             setIsStreaming(false)
             resolve(null)
           }
