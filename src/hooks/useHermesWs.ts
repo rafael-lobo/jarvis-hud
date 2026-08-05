@@ -275,6 +275,7 @@ export function useHermesWs() {
   useEffect(() => {
     const loadHistory = async () => {
       try {
+        if (!config.authToken) await fetchAuthToken()
         const res = await fetch(
           `${config.baseUrl}/api/sessions/${config.sessionId}/messages?limit=10`,
           { headers: { 'Authorization': `Bearer ${config.authToken}` } }
