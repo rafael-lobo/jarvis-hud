@@ -271,34 +271,37 @@ export function useHermesWs() {
     return () => disconnect()
   }, [connect, disconnect])
 
-  // Load initial history via REST
+  // Load initial history on mount
   useEffect(() => {
-    const loadHistory = async () => {
-      try {
-        if (!config.authToken) await fetchAuthToken()
-        const res = await fetch(
-          `${config.baseUrl}/api/sessions/${config.sessionId}/messages?limit=10`,
-          { headers: { 'Authorization': `Bearer ${config.authToken}` } }
-        )
-        if (res.ok) {
-          const data = await res.json()
-          const messages = (data.messages || []).slice(-10)
-          for (const msg of messages) {
-            if (msg.role === 'assistant' && msg.content) {
-              log('data', msg.content)
-            } else if (msg.role === 'tool' && msg.content) {
-              log('info', `Tool: ${msg.content.substring(0, 200)}`)
-            } else if (msg.role === 'user' && msg.content) {
-              log('info', `> ${msg.content}`)
-            }
+    reloadHistory(sessionId || config.sessionId)
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Load history for a given session via REST
+  const reloadHistory = useCallback(async (sid: string) => {
+    setLogs([])
+    try {
+      if (!config.authToken) await fetchAuthToken()
+      const res = await fetch(
+        `${config.baseUrl}/api/sessions/${sid}/messages?limit=10`,
+        { headers: { 'Authorization': `Bearer ${config.authToken}` } }
+      )
+      if (res.ok) {
+        const data = await res.json()
+        const messages = (data.messages || []).slice(-10)
+        for (const msg of messages) {
+          if (msg.role === 'assistant' && msg.content) {
+            log('data', msg.content)
+          } else if (msg.role === 'tool' && msg.content) {
+            log('info', `Tool: ${msg.content.substring(0, 200)}`)
+          } else if (msg.role === 'user' && msg.content) {
+            log('info', `> ${msg.content}`)
           }
         }
-      } catch (err) {
-        console.error('[Jarvis Hub] initial load error:', err)
       }
+    } catch (err) {
+      console.error('[Jarvis Hub] load history error:', err)
     }
-    loadHistory()
   }, [config, log])
 
-  return { logs, isConnected, error, sessionId, connectAttempts, sendCommand, disconnect, onEvent, rpc }
+  return { logs, isConnected, error, sessionId, setSessionId, connectAttempts, sendCommand, disconnect, onEvent, rpc, reloadHistory }
 }

@@ -1,13 +1,18 @@
 # Graph Report - jarvis-hud  (2026-08-05)
 
 ## Corpus Check
-- 20 files · ~3,394 words
+- 26 files · ~8,029 words
 - Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
-- 147 nodes · 189 edges · 12 communities (11 shown, 1 thin omitted)
+- 196 nodes · 262 edges · 15 communities (14 shown, 1 thin omitted)
 - Extraction: 100% EXTRACTED · 0% INFERRED · 0% AMBIGUOUS
 - Token cost: 0 input · 0 output
+
+## Graph Freshness
+- Built from commit: `9edc49f0`
+- Run `git rev-parse HEAD` and compare to check if the graph is stale.
+- Run `graphify update .` after code changes (no API cost).
 
 ## Community Hubs (Navigation)
 - compilerOptions
@@ -21,35 +26,38 @@
 - plugins
 - React + TypeScript + Vite
 - tsconfig.json
+- CommandCenter.tsx
+- restart.sh script
+- server.js
 
 ## God Nodes (most connected - your core abstractions)
 1. `compilerOptions` - 18 edges
 2. `compilerOptions` - 15 edges
-3. `react` - 9 edges
-4. `scripts` - 5 edges
-5. `Dashboard()` - 5 edges
-6. `useHermesTerminal()` - 5 edges
-7. `SystemState` - 5 edges
-8. `GraphData` - 5 edges
-9. `plugins` - 4 edges
-10. `useAudioStream()` - 4 edges
+3. `Jarvis Hub` - 12 edges
+4. `react` - 11 edges
+5. `Dashboard()` - 6 edges
+6. `useHermesWs()` - 6 edges
+7. `createTerminalStream()` - 6 edges
+8. `LogEntry` - 6 edges
+9. `scripts` - 5 edges
+10. `useAudioStream()` - 5 edges
 
 ## Surprising Connections (you probably didn't know these)
-- `Props` --references--> `GraphData`  [EXTRACTED]
-  src/components/GraphPanel.tsx → src/types/index.ts
+- `restart.sh script` --calls--> `start.sh script`  [EXTRACTED]
+  restart.sh → start.sh
+- `restart.sh script` --calls--> `stop.sh script`  [EXTRACTED]
+  restart.sh → stop.sh
 - `Props` --references--> `SystemState`  [EXTRACTED]
   src/components/CommandCenter.tsx → src/types/index.ts
-- `Dashboard()` --calls--> `useHermesTerminal()`  [EXTRACTED]
-  src/components/Dashboard.tsx → src/hooks/useHermesTerminal.ts
-- `Dashboard()` --calls--> `useObsidianGraph()`  [EXTRACTED]
-  src/components/Dashboard.tsx → src/hooks/useObsidianGraph.ts
-- `Dashboard()` --calls--> `useAudioStream()`  [EXTRACTED]
-  src/components/Dashboard.tsx → src/hooks/useAudioStream.ts
+- `Props` --references--> `GraphData`  [EXTRACTED]
+  src/components/GraphPanel.tsx → src/types/index.ts
+- `useHermesWs()` --calls--> `rpc()`  [EXTRACTED]
+  src/hooks/useHermesWs.ts → src/services/hermesApi.ts
 
 ## Import Cycles
 - None detected.
 
-## Communities (12 total, 1 thin omitted)
+## Communities (15 total, 1 thin omitted)
 
 ### Community 0 - "compilerOptions"
 Cohesion: 0.08
@@ -60,24 +68,24 @@ Cohesion: 0.10
 Nodes (19): node, vite.config.ts, compilerOptions, allowImportingTsExtensions, erasableSyntaxOnly, lib, module, moduleDetection (+11 more)
 
 ### Community 2 - "Dashboard.tsx"
-Cohesion: 0.19
-Nodes (12): react, App(), CommandCenter(), Props, Dashboard(), GraphPanel(), Props, JarvisCore() (+4 more)
+Cohesion: 0.13
+Nodes (23): react, App(), Dashboard(), GraphPanel(), Props, HermesTerminal(), levelColor, Props (+15 more)
 
 ### Community 3 - "devDependencies"
 Cohesion: 0.13
 Nodes (15): oxlint, devDependencies, oxlint, @types/node, @types/react, @types/react-dom, typescript, vite (+7 more)
 
 ### Community 4 - "dependencies"
-Cohesion: 0.13
-Nodes (15): dependencies, react, react-dom, react-force-graph-2d, tailwindcss, @tailwindcss/vite, three, @types/three (+7 more)
+Cohesion: 0.12
+Nodes (17): express, dependencies, express, react, react-dom, react-force-graph-2d, tailwindcss, @tailwindcss/vite (+9 more)
 
 ### Community 5 - "index.ts"
-Cohesion: 0.21
-Nodes (8): useObsidianGraph(), config, defaultConfig, fetchGraphData(), GraphData, GraphLink, GraphNode, ObsidianConfig
+Cohesion: 0.29
+Nodes (3): config, defaultConfig, ObsidianConfig
 
 ### Community 6 - "hermesApi.ts"
-Cohesion: 0.22
-Nodes (9): HermesTerminal(), levelColor, useHermesTerminal(), config, createTerminalStream(), defaultConfig, sendCommand(), HermesConfig (+1 more)
+Cohesion: 0.21
+Nodes (14): useHermesTerminal(), config, connectWs(), createTerminalStream(), defaultConfig, ensureToken(), EventHandler, headers() (+6 more)
 
 ### Community 7 - "package.json"
 Cohesion: 0.20
@@ -88,28 +96,40 @@ Cohesion: 0.22
 Nodes (8): plugins, rules, react/only-export-components, react/rules-of-hooks, $schema, oxc, typescript, warn
 
 ### Community 9 - "React + TypeScript + Vite"
-Cohesion: 0.50
-Nodes (3): Expanding the Oxlint configuration, React Compiler, React + TypeScript + Vite
+Cohesion: 0.10
+Nodes (20): Access from Mac (via SSH Tunnel), ⚙️ Configuration, 🔧 Development, Environment Variables, 🎯 Features, Hermes Config (`~/.hermes/config.yaml`), Jarvis Hub, 📝 Key Files (+12 more)
+
+### Community 12 - "CommandCenter.tsx"
+Cohesion: 0.43
+Nodes (5): CommandCenter(), Props, JarvisCore(), stateColors, SystemState
+
+### Community 13 - "restart.sh script"
+Cohesion: 0.33
+Nodes (3): restart.sh script, start.sh script, stop.sh script
+
+### Community 14 - "server.js"
+Cohesion: 0.33
+Nodes (3): app, __dirname, __filename
 
 ## Knowledge Gaps
-- **73 isolated node(s):** `$schema`, `typescript`, `oxc`, `react/rules-of-hooks`, `warn` (+68 more)
+- **95 isolated node(s):** `$schema`, `typescript`, `oxc`, `react/rules-of-hooks`, `warn` (+90 more)
   These have ≤1 connection - possible missing edges or undocumented components.
 - **1 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `react` connect `Dashboard.tsx` to `plugins`, `index.ts`, `hermesApi.ts`?**
-  _High betweenness centrality (0.045) - this node is a cross-community bridge._
+- **Why does `react` connect `Dashboard.tsx` to `plugins`, `CommandCenter.tsx`, `hermesApi.ts`?**
+  _High betweenness centrality (0.037) - this node is a cross-community bridge._
+- **Why does `plugins` connect `plugins` to `Dashboard.tsx`?**
+  _High betweenness centrality (0.028) - this node is a cross-community bridge._
 - **Why does `dependencies` connect `dependencies` to `package.json`?**
-  _High betweenness centrality (0.041) - this node is a cross-community bridge._
-- **Why does `devDependencies` connect `devDependencies` to `package.json`?**
-  _High betweenness centrality (0.041) - this node is a cross-community bridge._
+  _High betweenness centrality (0.027) - this node is a cross-community bridge._
 - **What connects `$schema`, `typescript`, `oxc` to the rest of the system?**
-  _73 weakly-connected nodes found - possible documentation gaps or missing edges._
+  _95 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `compilerOptions` be split into smaller, more focused modules?**
   _Cohesion score 0.08333333333333333 - nodes in this community are weakly interconnected._
 - **Should `compilerOptions` be split into smaller, more focused modules?**
   _Cohesion score 0.1 - nodes in this community are weakly interconnected._
-- **Should `devDependencies` be split into smaller, more focused modules?**
-  _Cohesion score 0.13333333333333333 - nodes in this community are weakly interconnected._
+- **Should `Dashboard.tsx` be split into smaller, more focused modules?**
+  _Cohesion score 0.13446969696969696 - nodes in this community are weakly interconnected._

@@ -26,6 +26,14 @@ export interface GraphData {
   links: GraphLink[]
 }
 
+export interface SessionInfo {
+  id: string
+  title?: string
+  created_at?: string
+  updated_at?: string
+  message_count?: number
+}
+
 export interface HermesConfig {
   baseUrl: string
   wsUrl: string

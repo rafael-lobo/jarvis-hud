@@ -1,4 +1,4 @@
-import type { LogEntry, HermesConfig } from '../types'
+import type { LogEntry, HermesConfig, SessionInfo } from '../types'
 
 const defaultConfig: HermesConfig = {
   baseUrl: '',
@@ -46,6 +46,18 @@ const headers = () => ({
   'Content-Type': 'application/json',
   'Authorization': `Bearer ${config.authToken}`
 })
+
+// ── Session listing ────────────────────────────────────────────────
+
+export async function listSessions(): Promise<SessionInfo[]> {
+  await ensureToken()
+  const res = await fetch(
+    `${config.baseUrl}/api/sessions?limit=100&order=recent`,
+    { headers: headers() }
+  )
+  if (!res.ok) throw new Error(`Failed to list sessions: ${res.status}`)
+  return res.json()
+}
 
 // Ensure token is fetched before making REST calls
 async function ensureToken() {

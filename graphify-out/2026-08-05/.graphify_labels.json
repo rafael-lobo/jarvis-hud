@@ -10,5 +10,8 @@
   "8": "plugins",
   "9": "React + TypeScript + Vite",
   "10": "tsconfig.json",
-  "11": "vite.config.ts"
+  "11": "vite.config.ts",
+  "12": "CommandCenter.tsx",
+  "13": "restart.sh script",
+  "14": "server.js"
 }

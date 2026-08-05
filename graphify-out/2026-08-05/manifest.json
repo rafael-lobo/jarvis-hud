@@ -5,8 +5,8 @@
     "semantic_hash": ""
   },
   "package.json": {
-    "mtime": 1785893156.3773432,
-    "ast_hash": "7f17f58f55c58ac03e51684e1fa30d84",
+    "mtime": 1785895340.9834013,
+    "ast_hash": "cfa06fd7182f4586c6f6e80067331bef",
     "semantic_hash": ""
   },
   "src/App.tsx": {
@@ -15,13 +15,13 @@
     "semantic_hash": ""
   },
   "src/components/CommandCenter.tsx": {
-    "mtime": 1785893253.4605336,
-    "ast_hash": "17ac5ec781efb24ce1e1a4249f84e486",
+    "mtime": 1785919139.9855628,
+    "ast_hash": "ded9f2abcd4d58c0d5311992424a517d",
     "semantic_hash": ""
   },
   "src/components/Dashboard.tsx": {
-    "mtime": 1785893281.3706007,
-    "ast_hash": "49acee5fbb5dd4cdd8b7c29ede020576",
+    "mtime": 1785929869.094492,
+    "ast_hash": "ba62baeff4081e086e91b14bb3a2f978",
     "semantic_hash": ""
   },
   "src/components/GraphPanel.tsx": {
@@ -30,23 +30,23 @@
     "semantic_hash": ""
   },
   "src/components/HermesTerminal.tsx": {
-    "mtime": 1785893258.9329388,
-    "ast_hash": "862588e46f03b2f5b2a0d54a013e9738",
+    "mtime": 1785925709.477384,
+    "ast_hash": "89298468a325d30935b706c7ea02e578",
     "semantic_hash": ""
   },
   "src/components/JarvisCore.tsx": {
-    "mtime": 1785893244.539873,
-    "ast_hash": "8b366ce243dfb6aa4ce99ec47daf833b",
+    "mtime": 1785925750.6975243,
+    "ast_hash": "94a8893fa4c2c3790303b9f09d78f93f",
     "semantic_hash": ""
   },
   "src/hooks/useAudioStream.ts": {
-    "mtime": 1785893288.5751343,
-    "ast_hash": "1cf3e21bfb9651472f7a21c09b798d75",
+    "mtime": 1785929863.0984752,
+    "ast_hash": "1d85586634fbefe4beac1afb3a791a41",
     "semantic_hash": ""
   },
   "src/hooks/useHermesTerminal.ts": {
-    "mtime": 1785893221.9461994,
-    "ast_hash": "105609c5a1bde42889eced2a7db97422",
+    "mtime": 1785918778.735208,
+    "ast_hash": "831c277cde5071c2b5ae4058e83fedd1",
     "semantic_hash": ""
   },
   "src/hooks/useObsidianGraph.ts": {
@@ -60,18 +60,18 @@
     "semantic_hash": ""
   },
   "src/services/hermesApi.ts": {
-    "mtime": 1785893193.0440588,
-    "ast_hash": "711c55d808d93524b0a1894d0d2ad327",
+    "mtime": 1785928137.9899232,
+    "ast_hash": "72c7ce5d1bf1d8de465a8aec8b9d12bc",
     "semantic_hash": ""
   },
   "src/services/obsidianApi.ts": {
-    "mtime": 1785893200.7046263,
-    "ast_hash": "d00318b1b9e12f602b637d4f1e3d9cb2",
+    "mtime": 1785895329.7865915,
+    "ast_hash": "89b5e0e900eceee155b3f7f5fe2e4655",
     "semantic_hash": ""
   },
   "src/types/index.ts": {
-    "mtime": 1785893179.1430295,
-    "ast_hash": "2865d3aa435488d916dcbffc237fd893",
+    "mtime": 1785925585.9729779,
+    "ast_hash": "dddd21de3092879a0837fd11c15cec75",
     "semantic_hash": ""
   },
   "tsconfig.app.json": {
@@ -90,13 +90,13 @@
     "semantic_hash": ""
   },
   "vite.config.ts": {
-    "mtime": 1785893165.866046,
-    "ast_hash": "ea89db0e698d48df6cd76fdeab2fae9e",
+    "mtime": 1785917580.1043286,
+    "ast_hash": "3048898f2e99fe1088f9a1c479fb3379",
     "semantic_hash": ""
   },
   "README.md": {
-    "mtime": 1785893119.5466154,
-    "ast_hash": "10495bfcc6c568eca4dab6dd5df795d3",
+    "mtime": 1785926413.819128,
+    "ast_hash": "e4e5a4ef1ab6b0eb8db61136a2773da5",
     "semantic_hash": ""
   },
   "index.html": {
@@ -112,6 +112,36 @@
   "public/icons.svg": {
     "mtime": 1785893119.5466154,
     "ast_hash": "3b4fcfcf393eca4d264dca4a4663bc37",
+    "semantic_hash": ""
+  },
+  "restart.sh": {
+    "mtime": 1785926324.7233102,
+    "ast_hash": "188a28235ff32ac5034491d1f160189b",
+    "semantic_hash": ""
+  },
+  "server.js": {
+    "mtime": 1785895383.818499,
+    "ast_hash": "4a6d1aefa0b3e091d0691284195e36cb",
+    "semantic_hash": ""
+  },
+  "src/hooks/useHermesStream.ts": {
+    "mtime": 1785929986.8348227,
+    "ast_hash": "54fcb2bd7636f9302de4e8fa0899aa61",
+    "semantic_hash": ""
+  },
+  "src/hooks/useHermesWs.ts": {
+    "mtime": 1785928649.3392,
+    "ast_hash": "2bd312ef74991f79b123610dff68877b",
+    "semantic_hash": ""
+  },
+  "start.sh": {
+    "mtime": 1785926291.839398,
+    "ast_hash": "28befdbc1f74dda02a5da09ee57c6aa0",
+    "semantic_hash": ""
+  },
+  "stop.sh": {
+    "mtime": 1785926305.4033604,
+    "ast_hash": "11907a45468d6a63ec081a5a5422bed6",
     "semantic_hash": ""
   }
 }

@@ -3,6 +3,7 @@ import type { SystemState } from '../types'
 import { CommandCenter } from './CommandCenter'
 import { HermesTerminal } from './HermesTerminal'
 import { GraphPanel } from './GraphPanel'
+import { SessionSelector } from './SessionSelector'
 import { useAudioStream } from '../hooks/useAudioStream'
 import { useHermesWs } from '../hooks/useHermesWs'
 import { useHermesStream } from '../hooks/useHermesStream'
@@ -10,10 +11,19 @@ import { useObsidianGraph } from '../hooks/useObsidianGraph'
 
 export function Dashboard() {
   const [systemState, setSystemState] = useState<SystemState>('idle')
+  const [activeSessionId, setActiveSessionId] = useState<string | null>(null)
   const audio = useAudioStream()
   const terminal = useHermesWs()
   const stream = useHermesStream(terminal.onEvent)
   const graph = useObsidianGraph()
+
+  // Sync the WS-created session (new session) into active state when not
+  // explicitly pointing at an existing session.
+  useEffect(() => {
+    if (activeSessionId === null && terminal.sessionId) {
+      setActiveSessionId(terminal.sessionId)
+    }
+  }, [activeSessionId, terminal.sessionId])
 
   // Map stream events to visual state (audio recording takes priority)
   const state: SystemState = audio.isRecording
@@ -36,6 +46,26 @@ export function Dashboard() {
       setSystemState('idle')
     }
   }, [stream.streamState])
+
+  const handleSessionSelect = useCallback((sessionId: string | null) => {
+    if (sessionId === null) {
+      // New session: create one via the live WS and adopt its id.
+      terminal.rpc('session.create', { cols: 80 })
+        .then((result: any) => {
+          const id = result?.session_id
+          if (id) {
+            terminal.setSessionId(id)
+            setActiveSessionId(id)
+            terminal.reloadHistory(id)
+          }
+        })
+        .catch((err) => console.error('[Jarvis Hub] new session error:', err))
+      return
+    }
+    terminal.setSessionId(sessionId)
+    setActiveSessionId(sessionId)
+    terminal.reloadHistory(sessionId)
+  }, [terminal])
 
   const handleSubmit = useCallback((command: string) => {
     setSystemState('thinking')
@@ -71,6 +101,7 @@ export function Dashboard() {
           <span className="text-[#5a5a8a] text-[10px] tracking-[0.3em]">HUB</span>
         </div>
         <div className="flex items-center gap-4 text-[9px] text-[#5a5a8a] tracking-wider">
+          <SessionSelector activeSessionId={activeSessionId} onSelect={handleSessionSelect} />
           <span>HERMES: <span className={terminal.isConnected ? 'text-[#00e676]' : 'text-[#ff1744]'}>{terminal.isConnected ? 'ONLINE' : 'OFFLINE'}</span>{terminal.error && <span className="text-[#ff1744] ml-1">({terminal.error})</span>}</span>
           <span>OBSIDIAN: <span className={graph.error ? 'text-[#ff1744]' : 'text-[#00e676]'}>{graph.error ? 'OFFLINE' : 'LINKED'}</span></span>
           <span>STREAM: <span className={
