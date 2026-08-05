@@ -1,0 +1,133 @@
+import { useRef, useCallback, useState } from 'react'
+import { getHermesConfig } from '../services/hermesApi'
+
+export function useAudioStream() {
+  const [isStreaming, setIsStreaming] = useState(false)
+  const [isRecording, setIsRecording] = useState(false)
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null)
+  const audioChunksRef = useRef<Blob[]>([])
+  const streamRef = useRef<MediaStream | null>(null)
+
+  const cleanup = useCallback(() => {
+    mediaRecorderRef.current?.stop()
+    mediaRecorderRef.current = null
+    streamRef.current?.getTracks().forEach((t) => t.stop())
+    streamRef.current = null
+    audioChunksRef.current = []
+    setIsRecording(false)
+  }, [])
+
+  const startRecording = useCallback(async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      streamRef.current = stream
+
+      const recorder = new MediaRecorder(stream, {
+        mimeType: MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+          ? 'audio/webm;codecs=opus'
+          : 'audio/webm',
+      })
+      mediaRecorderRef.current = recorder
+      audioChunksRef.current = []
+
+      recorder.ondataavailable = (e) => {
+        if (e.data.size > 0) audioChunksRef.current.push(e.data)
+      }
+
+      recorder.start(100)
+      setIsRecording(true)
+    } catch (err) {
+      console.error('Failed to start recording:', err)
+    }
+  }, [])
+
+  const stopRecordingAndTranscribe = useCallback(async (): Promise<string | null> => {
+    if (!mediaRecorderRef.current || mediaRecorderRef.current.state === 'inactive') {
+      return null
+    }
+
+    return new Promise((resolve) => {
+      const recorder = mediaRecorderRef.current!
+      recorder.onstop = async () => {
+        const blob = new Blob(audioChunksRef.current, { type: 'audio/webm' })
+        const base64 = await blobToBase64(blob)
+        const dataUrl = `data:audio/webm;base64,${base64}`
+        
+        try {
+          const config = getHermesConfig()
+          const res = await fetch(`${config.baseUrl}/api/audio/transcribe`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${config.authToken}`,
+            },
+            body: JSON.stringify({ data_url: dataUrl }),
+          })
+          
+          if (res.ok) {
+            const data = await res.json()
+            resolve(data.text || data.transcript || '')
+          } else {
+            console.error('Transcribe failed:', res.status)
+            resolve(null)
+          }
+        } catch (err) {
+          console.error('Transcribe error:', err)
+          resolve(null)
+        }
+      }
+      recorder.stop()
+      cleanup()
+    })
+  }, [cleanup])
+
+  const speak = useCallback(async (text: string) => {
+    try {
+      const config = getHermesConfig()
+      const res = await fetch(`${config.baseUrl}/api/audio/speak`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${config.authToken}`,
+        },
+        body: JSON.stringify({ text, provider: 'edge' }),
+      })
+      
+      if (res.ok) {
+        const data = await res.json()
+        if (data.data_url) {
+          const audio = new Audio(data.data_url)
+          await audio.play()
+        }
+      }
+    } catch (err) {
+      console.error('TTS error:', err)
+    }
+  }, [])
+
+  const toggle = useCallback(() => {
+    if (isStreaming) {
+      setIsStreaming(false)
+    } else {
+      setIsStreaming(true)
+    }
+  }, [isStreaming])
+
+  return { 
+    isStreaming, 
+    isRecording,
+    toggle, 
+    startRecording,
+    stopRecordingAndTranscribe,
+    speak 
+  }
+}
+
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onloadend = () => resolve((reader.result as string).split(',')[1])
+    reader.onerror = reject
+    reader.readAsDataURL(blob)
+  })
+}

@@ -1,0 +1,294 @@
+import { useState, useRef, useCallback, useEffect } from 'react'
+import type { LogEntry } from '../types'
+import { getHermesConfig, fetchAuthToken } from '../services/hermesApi'
+
+interface WsMessage {
+  jsonrpc: '2.0'
+  method?: string
+  params?: any
+  id?: string | number
+  result?: any
+  error?: any
+}
+
+export type StreamState = 'idle' | 'thinking' | 'streaming' | 'tool_use' | 'error'
+
+const RECONNECT_BASE_MS = 1000
+const RECONNECT_MAX_MS = 30000
+const HEARTBEAT_INTERVAL_MS = 25000
+
+export function useHermesWs() {
+  const [logs, setLogs] = useState<LogEntry[]>([])
+  const [isConnected, setIsConnected] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [sessionId, setSessionId] = useState<string | null>(null)
+  const [connectAttempts, setConnectAttempts] = useState(0)
+
+  const wsRef = useRef<WebSocket | null>(null)
+  const rpcIdRef = useRef(0)
+  const pendingRef = useRef<Map<string, (err: any, result: any) => void>>(new Map())
+  const handlersRef = useRef<Array<(event: string, payload: any) => void>>([])
+  const readyResolveRef = useRef<(() => void) | null>(null)
+  const readyPromiseRef = useRef<Promise<void> | null>(null)
+  const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const heartbeatTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  const stoppedRef = useRef(false)
+  // Track current RPC being waited on so we can reject it on reconnect
+  const pendingRpcRef = useRef<{ reject: (err: Error) => void } | null>(null)
+  const attemptRef = useRef(0)
+  const connectFnRef = useRef<(() => void) | null>(null)
+
+  const config = getHermesConfig()
+
+  const log = useCallback((level: LogEntry['level'], message: string) => {
+    setLogs((prev) => [...prev.slice(-499), { id: crypto.randomUUID(), timestamp: Date.now(), level, message }])
+  }, [])
+
+  const cancelReconnect = useCallback(() => {
+    if (reconnectTimerRef.current) {
+      clearTimeout(reconnectTimerRef.current)
+      reconnectTimerRef.current = null
+    }
+  }, [])
+
+  const startHeartbeat = useCallback(() => {
+    stopHeartbeat()
+    // Keep connection alive with periodic no-op
+    heartbeatTimerRef.current = setInterval(() => {
+      const ws = wsRef.current
+      if (ws?.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ jsonrpc: '2.0', method: 'ping', id: 'hb' }))
+      }
+    }, HEARTBEAT_INTERVAL_MS)
+  }, [])
+
+  const stopHeartbeat = useCallback(() => {
+    if (heartbeatTimerRef.current) {
+      clearInterval(heartbeatTimerRef.current)
+      heartbeatTimerRef.current = null
+    }
+  }, [])
+
+  const scheduleReconnect = useCallback(() => {
+    if (stoppedRef.current) return
+    cancelReconnect()
+    const delay = Math.min(RECONNECT_BASE_MS * Math.pow(2, attemptRef.current), RECONNECT_MAX_MS)
+    attemptRef.current++
+    setConnectAttempts(attemptRef.current)
+    reconnectTimerRef.current = setTimeout(() => {
+      if (!stoppedRef.current) connectFnRef.current?.()
+    }, delay)
+  }, [cancelReconnect])
+
+  // We define rpc as a standalone inner function so connect() can use it without circular deps
+  const rpcRef = useRef<((method: string, params: any) => Promise<any>) | null>(null)
+
+  const doConnect = useCallback(() => {
+    if (stoppedRef.current) return
+    cancelReconnect()
+
+    // Create a fresh ready promise for this connection attempt
+    readyPromiseRef.current = new Promise<void>((resolve) => {
+      readyResolveRef.current = resolve
+    })
+
+    const wsUrl = `${config.wsUrl}/api/ws?token=${config.authToken}`
+    console.log('[Jarvis Hub] Connecting to Hermes WS:', wsUrl)
+    const ws = new WebSocket(wsUrl)
+    wsRef.current = ws
+
+    ws.onopen = () => {
+      console.log('[Jarvis Hub] Hermes WS connected')
+      setIsConnected(true)
+      setError(null)
+      attemptRef.current = 0
+      setConnectAttempts(0)
+      startHeartbeat()
+    }
+
+    ws.onmessage = (msg) => {
+      try {
+        const frame: WsMessage = JSON.parse(msg.data)
+
+        // JSON-RPC response
+        if (frame.id && pendingRef.current.has(String(frame.id))) {
+          const cb = pendingRef.current.get(String(frame.id))!
+          pendingRef.current.delete(String(frame.id))
+          if (frame.error) cb(frame.error, null)
+          else cb(null, frame.result)
+          return
+        }
+
+        // Event
+        if (frame.method === 'event' && frame.params) {
+          const { type, payload } = frame.params
+
+          // Handle gateway.ready — establish a session
+          if (type === 'gateway.ready' && !stoppedRef.current) {
+            log('info', 'Hermes terminal connected')
+            // Prefer a fresh session.create: a stale/invalid session_id passed to
+            // session.resume yields prompt.submit "redirected" and kills streaming.
+            // (ponytail: session.resume broken by stale config id; add resume-back
+            // once config session is kept valid)
+            const newSession = async () => {
+              try {
+                const rpc = rpcRef.current
+                if (!rpc) return
+                const result = await rpc('session.create', { cols: 80 })
+                setSessionId(result?.session_id || config.sessionId)
+              } catch {
+                log('error', 'Failed to create session')
+              }
+              readyResolveRef.current?.()
+            }
+            newSession()
+          }
+
+          // Forward to external handlers
+          for (const h of handlersRef.current) h(type, payload)
+        }
+      } catch (err) {
+        console.error('[Jarvis Hub] WS parse error:', err)
+      }
+    }
+
+    ws.onclose = (e) => {
+      console.log('[Jarvis Hub] WS closed:', e.code, e.reason)
+      setIsConnected(false)
+      stopHeartbeat()
+      // Reject any pending RPC so the caller doesn't hang forever
+      if (pendingRpcRef.current) {
+        pendingRpcRef.current.reject(new Error('WebSocket closed'))
+        pendingRpcRef.current = null
+      }
+      // Reject all pending callbacks
+      for (const [, cb] of pendingRef.current) {
+        cb(new Error('WebSocket closed'), null)
+      }
+      pendingRef.current.clear()
+      // Mark this connection as done; schedule reconnect unless stopped
+      if (!stoppedRef.current) {
+        scheduleReconnect()
+      }
+    }
+
+    ws.onerror = (err) => {
+      // onclose follows onerror, so we let onclose handle it
+      console.error('[Jarvis Hub] WS error:', err)
+      setError('WebSocket connection error')
+    }
+  }, [config, log, cancelReconnect, scheduleReconnect, startHeartbeat, stopHeartbeat])
+
+  // Store doConnect in ref so scheduleReconnect can call latest version
+  connectFnRef.current = doConnect
+
+  const rpc = useCallback(async (method: string, params: any): Promise<any> => {
+    const ws = wsRef.current
+    if (!ws || ws.readyState !== WebSocket.OPEN) {
+      throw new Error('WebSocket not connected')
+    }
+
+    // Wait for ready (gateway.ready + session.resume/create)
+    if (method !== 'session.resume' && method !== 'session.create') {
+      await readyPromiseRef.current
+    }
+
+    if (ws.readyState !== WebSocket.OPEN) {
+      throw new Error('WebSocket closed')
+    }
+
+    return new Promise((resolve, reject) => {
+      const id = String(++rpcIdRef.current)
+      pendingRef.current.set(id, (err: any, result: any) => {
+        if (err) reject(err)
+        else resolve(result)
+      })
+      pendingRpcRef.current = { reject }
+      ws!.send(JSON.stringify({ jsonrpc: '2.0', method, params, id }))
+    })
+  }, [])
+
+  // Expose rpc via ref so doConnect can call it
+  rpcRef.current = rpc
+
+  const onEvent = useCallback((handler: (event: string, payload: any) => void) => {
+    handlersRef.current.push(handler)
+    return () => {
+      handlersRef.current = handlersRef.current.filter(h => h !== handler)
+    }
+  }, [])
+
+  const sendCommand = useCallback(async (command: string) => {
+    log('info', `> ${command}`)
+    try {
+      const sid = sessionId || config.sessionId
+      await rpc('prompt.submit', {
+        session_id: sid,
+        text: command,
+      })
+    } catch (err: any) {
+      log('error', String(err?.message || err))
+    }
+  }, [log, rpc, sessionId, config.sessionId])
+
+  // Define connect/disconnect FIRST so they can be used in useEffect below
+  const connect = useCallback(async () => {
+    if (wsRef.current?.readyState === WebSocket.OPEN) return
+    // Fetch auth token if not yet available
+    if (!config.authToken) {
+      await fetchAuthToken()
+    }
+    stoppedRef.current = false
+    attemptRef.current = 0
+    setConnectAttempts(0)
+    cancelReconnect()
+    doConnect()
+  }, [doConnect, cancelReconnect])
+
+  const disconnect = useCallback(() => {
+    stoppedRef.current = true
+    cancelReconnect()
+    stopHeartbeat()
+    if (wsRef.current) {
+      wsRef.current.close()
+      wsRef.current = null
+    }
+    setIsConnected(false)
+  }, [cancelReconnect, stopHeartbeat])
+
+  // Auto-connect on mount (connect() handles token fetching internally)
+  useEffect(() => {
+    connect()
+    return () => disconnect()
+  }, [connect, disconnect])
+
+  // Load initial history via REST
+  useEffect(() => {
+    const loadHistory = async () => {
+      try {
+        const res = await fetch(
+          `${config.baseUrl}/api/sessions/${config.sessionId}/messages?limit=10`,
+          { headers: { 'Authorization': `Bearer ${config.authToken}` } }
+        )
+        if (res.ok) {
+          const data = await res.json()
+          const messages = (data.messages || []).slice(-10)
+          for (const msg of messages) {
+            if (msg.role === 'assistant' && msg.content) {
+              log('data', msg.content)
+            } else if (msg.role === 'tool' && msg.content) {
+              log('info', `Tool: ${msg.content.substring(0, 200)}`)
+            } else if (msg.role === 'user' && msg.content) {
+              log('info', `> ${msg.content}`)
+            }
+          }
+        }
+      } catch (err) {
+        console.error('[Jarvis Hub] initial load error:', err)
+      }
+    }
+    loadHistory()
+  }, [config, log])
+
+  return { logs, isConnected, error, sessionId, connectAttempts, sendCommand, disconnect, onEvent, rpc }
+}

@@ -1,0 +1,85 @@
+@import "tailwindcss";
+
+@theme {
+  --color-hud-cyan: #00e5ff;
+  --color-hud-blue: #0088ff;
+  --color-hud-amber: #ffab00;
+  --color-hud-green: #00e676;
+  --color-hud-magenta: #ff00ff;
+  --color-hud-bg: #0a0a1a;
+  --color-hud-surface: #0d0d2b;
+  --color-hud-border: #1a1a4e;
+  --color-hud-text: #c8c8e0;
+  --color-hud-dim: #5a5a8a;
+  --font-mono: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', 'Consolas', monospace;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #1a1a4e transparent;
+}
+
+html, body, #root {
+  margin: 0;
+  padding: 0;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background: #0a0a1a;
+  color: #c8c8e0;
+  font-family: 'JetBrains Mono', 'Fira Code', 'Consolas', monospace;
+}
+
+@keyframes pulse-glow {
+  0%, 100% { opacity: 0.6; filter: drop-shadow(0 0 4px var(--glow-color, #00e5ff)); }
+  50% { opacity: 1; filter: drop-shadow(0 0 12px var(--glow-color, #00e5ff)); }
+}
+
+@keyframes scan-line {
+  0% { transform: translateY(0); }
+  100% { transform: translateY(100%); }
+}
+
+@keyframes rotate-ring {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes rotate-ring-reverse {
+  from { transform: rotate(360deg); }
+  to { transform: rotate(0deg); }
+}
+
+@keyframes fade-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.animate-pulse-glow {
+  animation: pulse-glow 2s ease-in-out infinite;
+}
+
+.animate-scan {
+  animation: scan-line 4s linear infinite;
+}
+
+.animate-rotate-ring {
+  animation: rotate-ring 12s linear infinite;
+}
+
+.animate-rotate-ring-reverse {
+  animation: rotate-ring-reverse 12s linear infinite;
+}
+
+.animate-fade-in {
+  animation: fade-in 0.3s ease-out;
+}
+
+.hud-text {
+  text-shadow: 0 0 8px currentColor;
+}
+
+.hud-border {
+  border: 1px solid #1a1a4e;
+  box-shadow: inset 0 0 20px rgba(0, 229, 255, 0.03), 0 0 10px rgba(0, 229, 255, 0.05);
+}
