@@ -1,6 +1,7 @@
 import { useState, useCallback, useEffect } from 'react'
 import type { SystemState } from '../types'
 import { CommandCenter } from './CommandCenter'
+import { CommandInput } from './CommandInput'
 import { HermesTerminal } from './HermesTerminal'
 import { GraphPanel } from './GraphPanel'
 import { SessionSelector } from './SessionSelector'
@@ -116,21 +117,18 @@ export function Dashboard() {
 
       {/* Main grid */}
       <main className="flex-1 grid grid-cols-[1fr_3fr_1fr] gap-px min-h-0">
-        {/* Left: Terminal */}
-        <section className="min-w-0 min-h-0 border-r border-[#1a1a4e]">
-          <HermesTerminal
-            logs={terminal.logs}
-            isConnected={terminal.isConnected}
-            streamState={stream.streamState}
-            streamingText={stream.streamingText}
-            activeTool={stream.activeTool}
-          />
-        </section>
-
-        {/* Center: Command (Jarvis Core + Voice + Input) */}
-        <section className="min-w-0 min-h-0 flex flex-col items-center justify-center p-4">
-          <CommandCenter
-            state={state}
+        {/* Left: Terminal + Command Input */}
+        <section className="min-w-0 min-h-0 flex flex-col border-r border-[#1a1a4e]">
+          <div className="flex-1 min-h-0">
+            <HermesTerminal
+              logs={terminal.logs}
+              isConnected={terminal.isConnected}
+              streamState={stream.streamState}
+              streamingText={stream.streamingText}
+              activeTool={stream.activeTool}
+            />
+          </div>
+          <CommandInput
             isStreaming={audio.isStreaming}
             isRecording={audio.isRecording}
             onToggleVoice={handleToggleVoice}
@@ -138,6 +136,11 @@ export function Dashboard() {
             onStopRecording={handleStopRecording}
             onSubmit={handleSubmit}
           />
+        </section>
+
+        {/* Center: Jarvis Core (lava sphere only) */}
+        <section className="min-w-0 min-h-0 flex items-center justify-center">
+          <CommandCenter state={state} />
         </section>
 
         {/* Right: Graph */}
