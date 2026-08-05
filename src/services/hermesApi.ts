@@ -56,7 +56,8 @@ export async function listSessions(): Promise<SessionInfo[]> {
     { headers: headers() }
   )
   if (!res.ok) throw new Error(`Failed to list sessions: ${res.status}`)
-  return res.json()
+  const data = await res.json()
+  return data.sessions || []
 }
 
 // Ensure token is fetched before making REST calls
