@@ -14,14 +14,17 @@ export function JarvisCore({ state }: { state: SystemState }) {
   const c = stateColors[state]
 
   return (
-    <div className="flex flex-col items-center justify-center select-none">
-      <LavaSphere state={state} />
+    // ponytail: label pinned at top, sphere centered in remaining space below
+    <div className="flex flex-col items-center h-full pt-8 select-none">
       <span
-        className="mt-2 text-[11px] tracking-[0.3em] font-mono"
+        className="mb-2 text-[11px] tracking-[0.3em] font-mono"
         style={{ color: c.ring, textShadow: `0 0 12px ${c.ring}` }}
       >
         {c.label}
       </span>
+      <div className="flex-1 flex items-center justify-center w-full">
+        <LavaSphere state={state} />
+      </div>
     </div>
   )
 }

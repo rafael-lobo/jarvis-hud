@@ -139,7 +139,7 @@ export function Dashboard() {
         </section>
 
         {/* Center: Jarvis Core (lava sphere only) */}
-        <section className="min-w-0 min-h-0 flex items-center justify-center">
+        <section className="min-w-0 min-h-0 flex flex-col">
           <CommandCenter state={state} />
         </section>
 
