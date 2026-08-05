@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react'
+import { useState, useCallback, useEffect } from 'react'
 import type { SystemState } from '../types'
 import { CommandCenter } from './CommandCenter'
 import { HermesTerminal } from './HermesTerminal'
@@ -29,6 +29,13 @@ export function Dashboard() {
             : stream.streamState === 'error'
               ? 'error'
               : systemState
+
+  // Reset systemState to idle when the stream completes
+  useEffect(() => {
+    if (stream.streamState === 'idle') {
+      setSystemState('idle')
+    }
+  }, [stream.streamState])
 
   const handleSubmit = useCallback((command: string) => {
     setSystemState('thinking')

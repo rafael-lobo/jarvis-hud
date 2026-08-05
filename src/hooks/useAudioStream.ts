@@ -50,6 +50,8 @@ export function useAudioStream() {
       const recorder = mediaRecorderRef.current!
       recorder.onstop = async () => {
         const blob = new Blob(audioChunksRef.current, { type: 'audio/webm' })
+        // Clean up after capturing the blob, before async ops
+        cleanup()
         const base64 = await blobToBase64(blob)
         const dataUrl = `data:audio/webm;base64,${base64}`
         
@@ -66,18 +68,21 @@ export function useAudioStream() {
           
           if (res.ok) {
             const data = await res.json()
-            resolve(data.text || data.transcript || '')
+            const transcript = data.text || data.transcript || ''
+            setIsStreaming(false) // Reset streaming state after transcription
+            resolve(transcript)
           } else {
             console.error('Transcribe failed:', res.status)
+            setIsStreaming(false)
             resolve(null)
           }
         } catch (err) {
           console.error('Transcribe error:', err)
+          setIsStreaming(false)
           resolve(null)
         }
       }
       recorder.stop()
-      cleanup()
     })
   }, [cleanup])
 

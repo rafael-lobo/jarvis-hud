@@ -29,6 +29,7 @@ export function useHermesStream(
   useEffect(() => {
     const unsub = onEvent((type, payload) => {
       switch (type) {
+        case 'message.start':
         case 'turn.start':
           textBufRef.current = ''
           setStreamingText('')
@@ -72,6 +73,7 @@ export function useHermesStream(
           break
 
         case 'turn.end':
+        case 'message.complete':
           setStreamingText(textBufRef.current)
           stateRef.current = 'idle'
           setStreamState('idle')

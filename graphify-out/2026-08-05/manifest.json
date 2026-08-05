@@ -1,0 +1,117 @@
+{
+  ".oxlintrc.json": {
+    "mtime": 1785893119.5466154,
+    "ast_hash": "029f4905006c1fffd96bc863e2d98d3e",
+    "semantic_hash": ""
+  },
+  "package.json": {
+    "mtime": 1785893156.3773432,
+    "ast_hash": "7f17f58f55c58ac03e51684e1fa30d84",
+    "semantic_hash": ""
+  },
+  "src/App.tsx": {
+    "mtime": 1785893291.6953652,
+    "ast_hash": "c5bd8566a13bd1447d65145c7179f0ce",
+    "semantic_hash": ""
+  },
+  "src/components/CommandCenter.tsx": {
+    "mtime": 1785893253.4605336,
+    "ast_hash": "17ac5ec781efb24ce1e1a4249f84e486",
+    "semantic_hash": ""
+  },
+  "src/components/Dashboard.tsx": {
+    "mtime": 1785893281.3706007,
+    "ast_hash": "49acee5fbb5dd4cdd8b7c29ede020576",
+    "semantic_hash": ""
+  },
+  "src/components/GraphPanel.tsx": {
+    "mtime": 1785893317.7972984,
+    "ast_hash": "9b97dbc3b126e67d779fdfb966fd820d",
+    "semantic_hash": ""
+  },
+  "src/components/HermesTerminal.tsx": {
+    "mtime": 1785893258.9329388,
+    "ast_hash": "862588e46f03b2f5b2a0d54a013e9738",
+    "semantic_hash": ""
+  },
+  "src/components/JarvisCore.tsx": {
+    "mtime": 1785893244.539873,
+    "ast_hash": "8b366ce243dfb6aa4ce99ec47daf833b",
+    "semantic_hash": ""
+  },
+  "src/hooks/useAudioStream.ts": {
+    "mtime": 1785893288.5751343,
+    "ast_hash": "1cf3e21bfb9651472f7a21c09b798d75",
+    "semantic_hash": ""
+  },
+  "src/hooks/useHermesTerminal.ts": {
+    "mtime": 1785893221.9461994,
+    "ast_hash": "105609c5a1bde42889eced2a7db97422",
+    "semantic_hash": ""
+  },
+  "src/hooks/useObsidianGraph.ts": {
+    "mtime": 1785893226.6825502,
+    "ast_hash": "d976cc0c8a03265a9524f26a06a47f00",
+    "semantic_hash": ""
+  },
+  "src/main.tsx": {
+    "mtime": 1785893296.2397017,
+    "ast_hash": "09e0e08ae4f3b4ff0bb3fd024614cd51",
+    "semantic_hash": ""
+  },
+  "src/services/hermesApi.ts": {
+    "mtime": 1785893193.0440588,
+    "ast_hash": "711c55d808d93524b0a1894d0d2ad327",
+    "semantic_hash": ""
+  },
+  "src/services/obsidianApi.ts": {
+    "mtime": 1785893200.7046263,
+    "ast_hash": "d00318b1b9e12f602b637d4f1e3d9cb2",
+    "semantic_hash": ""
+  },
+  "src/types/index.ts": {
+    "mtime": 1785893179.1430295,
+    "ast_hash": "2865d3aa435488d916dcbffc237fd893",
+    "semantic_hash": ""
+  },
+  "tsconfig.app.json": {
+    "mtime": 1785893119.554616,
+    "ast_hash": "5f2dafd737dea8a4ddcbb10f5113ac5a",
+    "semantic_hash": ""
+  },
+  "tsconfig.json": {
+    "mtime": 1785893119.554616,
+    "ast_hash": "a3d39fa780ebff65444de257f291ce6c",
+    "semantic_hash": ""
+  },
+  "tsconfig.node.json": {
+    "mtime": 1785893119.554616,
+    "ast_hash": "f9cb81ddcea69ffdab672fc8c48dca66",
+    "semantic_hash": ""
+  },
+  "vite.config.ts": {
+    "mtime": 1785893165.866046,
+    "ast_hash": "ea89db0e698d48df6cd76fdeab2fae9e",
+    "semantic_hash": ""
+  },
+  "README.md": {
+    "mtime": 1785893119.5466154,
+    "ast_hash": "10495bfcc6c568eca4dab6dd5df795d3",
+    "semantic_hash": ""
+  },
+  "index.html": {
+    "mtime": 1785893336.0346491,
+    "ast_hash": "51620da7066e38b1b181ec7366c746ba",
+    "semantic_hash": ""
+  },
+  "public/favicon.svg": {
+    "mtime": 1785893119.5466154,
+    "ast_hash": "7e840862161341271697daa99a40d76b",
+    "semantic_hash": ""
+  },
+  "public/icons.svg": {
+    "mtime": 1785893119.5466154,
+    "ast_hash": "3b4fcfcf393eca4d264dca4a4663bc37",
+    "semantic_hash": ""
+  }
+}

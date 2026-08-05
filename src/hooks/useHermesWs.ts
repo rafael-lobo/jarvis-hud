@@ -144,7 +144,14 @@ export function useHermesWs() {
             newSession()
           }
 
-          // Forward to external handlers
+          const loggableEvents = ['message.start', 'message.delta', 'message.complete',
+                                 'tool.start', 'tool.complete', 'turn.start', 'turn.end',
+                                 'status.update', 'error']
+          if (loggableEvents.includes(type)) {
+            log('data', payload?.text || JSON.stringify(payload))
+          }
+
+          // Forward to external handlers (for stream state)
           for (const h of handlersRef.current) h(type, payload)
         }
       } catch (err) {
