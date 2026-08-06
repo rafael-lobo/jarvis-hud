@@ -21,7 +21,8 @@ export function useHermesWs() {
   const [logs, setLogs] = useState<LogEntry[]>([])
   const [isConnected, setIsConnected] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [sessionId, setSessionId] = useState<string | null>(null)
+  const [sessionId, setSessionIdState] = useState<string | null>(null)
+  const sessionIdRef = useRef<string | null>(null)
   const [connectAttempts, setConnectAttempts] = useState(0)
 
   const wsRef = useRef<WebSocket | null>(null)
@@ -126,18 +127,19 @@ export function useHermesWs() {
           // Handle gateway.ready — establish a session
           if (type === 'gateway.ready' && !stoppedRef.current) {
             log('info', 'Hermes terminal connected')
-            // Prefer a fresh session.create: a stale/invalid session_id passed to
-            // session.resume yields prompt.submit "redirected" and kills streaming.
-            // (ponytail: session.resume broken by stale config id; add resume-back
-            // once config session is kept valid)
             const newSession = async () => {
               try {
                 const rpc = rpcRef.current
                 if (!rpc) return
-                const result = await rpc('session.create', { cols: 80 })
-                setSessionId(result?.session_id || config.sessionId)
+                if (sessionIdRef.current) {
+                  const result = await rpc('session.resume', { session_id: sessionIdRef.current })
+                  setSessionIdState(result?.session_id || config.sessionId)
+                } else {
+                  const result = await rpc('session.create', { cols: 80 })
+                  setSessionIdState(result?.session_id || config.sessionId)
+                }
               } catch {
-                log('error', 'Failed to create session')
+                log('error', 'Failed to create/resume session')
               }
               readyResolveRef.current?.()
             }
@@ -239,6 +241,28 @@ export function useHermesWs() {
       log('error', String(err?.message || err))
     }
   }, [log, rpc, sessionId, config.sessionId])
+
+  // Wrapped setSessionId: also resumes the session on the active WS
+  const setSessionId = useCallback(async (newId: string | null) => {
+    sessionIdRef.current = newId
+    setSessionIdState(newId)
+    if (newId && wsRef.current?.readyState === WebSocket.OPEN) {
+      try {
+        await rpc('session.resume', { session_id: newId })
+      } catch {
+        log('error', 'Session resume failed, reconnecting...')
+        if (!stoppedRef.current) {
+          doConnect()
+          try {
+            await readyPromiseRef.current
+            await rpc('session.resume', { session_id: newId })
+          } catch {
+            log('error', 'Session resume failed after reconnect')
+          }
+        }
+      }
+    }
+  }, [rpc, log, doConnect])
 
   // Define connect/disconnect FIRST so they can be used in useEffect below
   const connect = useCallback(async () => {
