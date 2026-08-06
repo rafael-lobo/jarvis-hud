@@ -1,6 +1,8 @@
-import { useRef, useCallback } from 'react'
-import type { GraphData } from '../types'
+import { useState, useRef, useCallback, useEffect } from 'react'
+import type { GraphData, GraphNode } from '../types'
 import ForceGraph2D from 'react-force-graph-2d'
+import ForceGraph3D from 'react-force-graph-3d'
+import { getFile } from '../services/obsidianApi'
 
 interface Props {
   graph: GraphData
@@ -9,30 +11,120 @@ interface Props {
   onReload: () => void
 }
 
+function fuzzyMatch(text: string, query: string) {
+  const lower = text.toLowerCase()
+  const q = query.toLowerCase()
+  let qi = 0
+  for (let i = 0; i < lower.length && qi < q.length; i++) {
+    if (lower[i] === q[qi]) qi++
+  }
+  return qi === q.length
+}
+
 export function GraphPanel({ graph, loading, error, onReload }: Props) {
   const fgRef = useRef<any>(null)
+  const [selectedNode, setSelectedNode] = useState<GraphNode | null>(null)
+  const [drawerContent, setDrawerContent] = useState<string | null>(null)
+  const [drawerLoading, setDrawerLoading] = useState(false)
+  const [filter, setFilter] = useState('')
+  const [view3d, setView3d] = useState(true)
 
-  const handleNodeClick = useCallback((node: any) => {
-    // Zoom to clicked node
+  // Filter nodes
+  const filtered = filter.trim()
+    ? (() => {
+        const filteredIds = new Set(graph.nodes.filter(n => fuzzyMatch(n.name, filter)).map(n => n.id))
+        return {
+          nodes: graph.nodes.filter(n => filteredIds.has(n.id)),
+          links: graph.links.filter(l => {
+            const lk = l as any
+            const src = typeof lk.source === 'object' ? lk.source.id : lk.source
+            const tgt = typeof lk.target === 'object' ? lk.target.id : lk.target
+            return filteredIds.has(src) && filteredIds.has(tgt)
+          }),
+        }
+      })()
+    : graph
+
+  const handleNodeClick = useCallback(async (node: any) => {
     fgRef.current?.centerAt(node.x, node.y, 400)
     fgRef.current?.zoom(2.5, 400)
+    setSelectedNode(node)
+    setDrawerLoading(true)
+    setDrawerContent(null)
+    try {
+      const content = await getFile(node.name as string)
+      setDrawerContent(content)
+    } catch {
+      setDrawerContent('(file not found)')
+    }
+    setDrawerLoading(false)
   }, [])
+
+  const closeDrawer = useCallback(() => {
+    setSelectedNode(null)
+    setDrawerContent(null)
+  }, [])
+
+  // Escape key to close drawer
+  useEffect(() => {
+    if (!selectedNode) return
+    const handler = (e: KeyboardEvent) => { if (e.key === 'Escape') closeDrawer() }
+    window.addEventListener('keydown', handler)
+    return () => window.removeEventListener('keydown', handler)
+  }, [selectedNode, closeDrawer])
+
+  const commonProps = {
+    ref: fgRef,
+    graphData: filtered,
+    nodeLabel: 'name',
+    nodeColor: () => '#00e5ff',
+    linkColor: () => '#1a1a4e',
+    linkWidth: 0.5,
+    linkDirectionalParticles: 1,
+    linkDirectionalParticleSpeed: 0.005,
+    linkDirectionalParticleColor: () => '#00e5ff',
+    backgroundColor: '#0a0a1a',
+    d3VelocityDecay: 0.3,
+    d3AlphaDecay: 0.02,
+    onNodeClick: handleNodeClick,
+    cooldownTicks: 100,
+    width: undefined,
+    height: undefined,
+  } as any
 
   return (
     <div className="h-full flex flex-col">
       <div className="flex items-center justify-between px-4 py-2 border-b border-[#1a1a4e]">
         <span className="text-[10px] tracking-[0.25em] text-[#5a5a8a]">OBSIDIAN GRAPH</span>
-        <button
-          onClick={onReload}
-          disabled={loading}
-          className="text-[9px] text-[#5a5a8a] hover:text-[#00e5ff] transition-colors cursor-pointer
-                     disabled:opacity-30"
-        >
-          {loading ? 'LOADING...' : '⟳ REFRESH'}
-        </button>
+        <div className="flex items-center gap-3">
+          <input
+            type="text"
+            placeholder="FILTER NODES..."
+            value={filter}
+            onChange={e => setFilter(e.target.value)}
+            className="bg-[#0a0a1a] border border-[#1a1a4e] rounded px-2 py-0.5 text-[10px]
+                       text-[#c8c8e0] w-32 outline-none focus:border-[#00e5ff] transition-colors
+                       placeholder:text-[#3a3a5a]"
+          />
+          <button
+            onClick={() => setView3d(v => !v)}
+            className="text-[9px] text-[#5a5a8a] hover:text-[#00e5ff] transition-colors cursor-pointer w-6 text-center"
+            title="Toggle 2D/3D"
+          >
+            {view3d ? '3D' : '2D'}
+          </button>
+          <button
+            onClick={onReload}
+            disabled={loading}
+            className="text-[9px] text-[#5a5a8a] hover:text-[#00e5ff] transition-colors cursor-pointer
+                       disabled:opacity-30"
+          >
+            {loading ? 'LOADING...' : '⟳ REFRESH'}
+          </button>
+        </div>
       </div>
 
-      <div className="flex-1 relative">
+      <div className="flex-1 relative overflow-hidden">
         {error && (
           <div className="absolute inset-0 flex items-center justify-center bg-[#0a0a1a]/80 z-10">
             <div className="text-center px-4">
@@ -56,42 +148,9 @@ export function GraphPanel({ graph, loading, error, onReload }: Props) {
         )}
 
         {graph.nodes.length > 0 && (
-          <ForceGraph2D
-            ref={fgRef}
-            graphData={graph}
-            nodeLabel="name"
-            nodeColor={() => '#00e5ff'}
-            nodeCanvasObject={(node, ctx, globalScale) => {
-              const label = node.name as string
-              const size = Math.max(3, (node.val as number || 1) * 2)
-              ctx.beginPath()
-              ctx.arc(node.x!, node.y!, size, 0, 2 * Math.PI)
-              ctx.fillStyle = '#00e5ff'
-              ctx.fill()
-              ctx.strokeStyle = '#0088ff'
-              ctx.lineWidth = 0.5
-              ctx.stroke()
-
-              if (globalScale > 1.2) {
-                ctx.font = '6px sans-serif'
-                ctx.fillStyle = '#c8c8e0'
-                ctx.textAlign = 'center'
-                ctx.fillText(label, node.x!, node.y! + size + 4)
-              }
-            }}
-            linkColor={() => '#1a1a4e'}
-            linkWidth={0.5}
-            linkDirectionalParticles={1}
-            linkDirectionalParticleSpeed={0.005}
-            linkDirectionalParticleColor={() => '#00e5ff'}
-            backgroundColor="#0a0a1a"
-            d3VelocityDecay={0.3}
-            d3AlphaDecay={0.02}
-            onNodeClick={handleNodeClick}
-            cooldownTicks={100}
-            width={undefined}
-            height={undefined}
-          />
+          view3d
+            ? <ForceGraph3D {...commonProps} />
+            : <ForceGraph2D {...commonProps} />
         )}
 
         {!loading && !error && graph.nodes.length === 0 && (
@@ -99,6 +158,40 @@ export function GraphPanel({ graph, loading, error, onReload }: Props) {
             <p className="text-[#5a5a8a] text-[10px]">No graph data available</p>
           </div>
         )}
+
+        {/* Side drawer */}
+        <div
+          className={`absolute top-0 right-0 h-full w-80 bg-[#0a0a1a]/95 border-l border-[#1a1a4e]
+                      flex flex-col transition-transform duration-300 ease-in-out z-20
+                      ${selectedNode ? 'translate-x-0' : 'translate-x-full'}`}
+        >
+          {selectedNode && (
+            <>
+              <div className="flex items-center justify-between px-4 py-2 border-b border-[#1a1a4e] shrink-0">
+                <span className="text-[10px] tracking-[0.15em] text-[#00e5ff] truncate">
+                  {selectedNode.name}
+                </span>
+                <button
+                  onClick={closeDrawer}
+                  className="text-[#5a5a8a] hover:text-[#ff1744] transition-colors cursor-pointer text-xs ml-2"
+                >
+                  ✕
+                </button>
+              </div>
+              <div className="flex-1 overflow-y-auto p-4">
+                {drawerLoading ? (
+                  <div className="flex items-center justify-center h-full">
+                    <span className="text-[#5a5a8a] text-[10px] tracking-wider">LOADING...</span>
+                  </div>
+                ) : (
+                  <pre className="text-[11px] text-[#c8c8e0] font-mono whitespace-pre-wrap break-words leading-relaxed">
+                    {drawerContent}
+                  </pre>
+                )}
+              </div>
+            </>
+          )}
+        </div>
       </div>
     </div>
   )

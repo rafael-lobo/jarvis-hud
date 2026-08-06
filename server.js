@@ -124,6 +124,16 @@ app.get('/api/files', async (req, res) => {
   }
 })
 
+app.get('/api/files/*path', async (req, res) => {
+  try {
+    const filePath = path.join(VAULT_PATH, req.params.path + '.md')
+    const content = await readFile(filePath, 'utf-8')
+    res.json({ path: req.params.path, content })
+  } catch (err) {
+    res.status(404).json({ error: 'File not found' })
+  }
+})
+
 app.listen(PORT, () => {
   console.log(`Jarvis Hub API server running on http://localhost:${PORT}`)
 })
