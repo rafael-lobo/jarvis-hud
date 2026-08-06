@@ -28,6 +28,7 @@ export function GraphPanel({ graph, loading, error, onReload }: Props) {
   const [drawerLoading, setDrawerLoading] = useState(false)
   const [filter, setFilter] = useState('')
   const [view3d, setView3d] = useState(true)
+  const [graphKey, setGraphKey] = useState(0)
 
   // Filter nodes
   const filtered = filter.trim()
@@ -45,9 +46,21 @@ export function GraphPanel({ graph, loading, error, onReload }: Props) {
       })()
     : graph
 
+  // Auto-center on data load/change
+  useEffect(() => {
+    if (filtered.nodes.length > 0 && fgRef.current) {
+      fgRef.current.zoomToFit(600, 0.8)
+    }
+  }, [filtered, graphKey])
+
   const handleNodeClick = useCallback(async (node: any) => {
-    fgRef.current?.centerAt(node.x, node.y, 400)
-    fgRef.current?.zoom(2.5, 400)
+    if (!view3d) {
+      fgRef.current?.centerAt(node.x, node.y, 400)
+      fgRef.current?.zoom(2.5, 400)
+    } else {
+      fgRef.current?.centerAt(node.x, node.y, node.z || 0, 400)
+      fgRef.current?.zoom(2.5, 400)
+    }
     setSelectedNode(node)
     setDrawerLoading(true)
     setDrawerContent(null)
@@ -58,12 +71,17 @@ export function GraphPanel({ graph, loading, error, onReload }: Props) {
       setDrawerContent('(file not found)')
     }
     setDrawerLoading(false)
-  }, [])
+  }, [view3d])
 
   const closeDrawer = useCallback(() => {
     setSelectedNode(null)
     setDrawerContent(null)
   }, [])
+
+  const handleReload = useCallback(() => {
+    setGraphKey(k => k + 1)
+    onReload()
+  }, [onReload])
 
   // Escape key to close drawer
   useEffect(() => {
@@ -73,7 +91,28 @@ export function GraphPanel({ graph, loading, error, onReload }: Props) {
     return () => window.removeEventListener('keydown', handler)
   }, [selectedNode, closeDrawer])
 
-  const commonProps = {
+  // 2D: Obsidian-like calm, stable graph
+  const props2D = {
+    ref: fgRef,
+    graphData: filtered,
+    nodeLabel: undefined, // No labels - clean visualization
+    nodeColor: () => '#00e5ff',
+    linkColor: () => '#1a1a4e',
+    linkWidth: 0.5,
+    linkDirectionalParticles: 0, // No particles - calmer
+    backgroundColor: '#0a0a1a',
+    d3VelocityDecay: 0.4, // More damping
+    d3AlphaDecay: 0.02,
+    d3AlphaMin: 0.001, // Stop simulation when settled
+    cooldownTicks: 200, // Longer cooldown then freeze
+    onNodeClick: handleNodeClick,
+    enableNodeDrag: true,
+    width: undefined,
+    height: undefined,
+  }
+
+  // 3D: Fixed camera controls, auto-center
+  const props3D = {
     ref: fgRef,
     graphData: filtered,
     nodeLabel: 'name',
@@ -86,11 +125,14 @@ export function GraphPanel({ graph, loading, error, onReload }: Props) {
     backgroundColor: '#0a0a1a',
     d3VelocityDecay: 0.3,
     d3AlphaDecay: 0.02,
+    d3AlphaMin: 0.001,
+    cooldownTicks: 150,
     onNodeClick: handleNodeClick,
-    cooldownTicks: 100,
+    enableNodeDrag: true,
+    enableNavigationControls: true, // Show zoom/rotate buttons
     width: undefined,
     height: undefined,
-  } as any
+  }
 
   return (
     <div className="h-full flex flex-col">
@@ -114,7 +156,7 @@ export function GraphPanel({ graph, loading, error, onReload }: Props) {
             {view3d ? '3D' : '2D'}
           </button>
           <button
-            onClick={onReload}
+            onClick={handleReload}
             disabled={loading}
             className="text-[9px] text-[#5a5a8a] hover:text-[#00e5ff] transition-colors cursor-pointer
                        disabled:opacity-30"
@@ -131,7 +173,7 @@ export function GraphPanel({ graph, loading, error, onReload }: Props) {
               <p className="text-[#ff1744] text-xs mb-2">GRAPH OFFLINE</p>
               <p className="text-[#5a5a8a] text-[10px] mb-3">{error}</p>
               <button
-                onClick={onReload}
+                onClick={handleReload}
                 className="text-[10px] px-3 py-1 border border-[#1a1a4e] rounded
                            text-[#00e5ff] hover:border-[#00e5ff] transition-colors cursor-pointer"
               >
@@ -149,8 +191,8 @@ export function GraphPanel({ graph, loading, error, onReload }: Props) {
 
         {graph.nodes.length > 0 && (
           view3d
-            ? <ForceGraph3D {...commonProps} />
-            : <ForceGraph2D {...commonProps} />
+            ? <ForceGraph3D {...props3D} key={`3d-${graphKey}`} />
+            : <ForceGraph2D {...props2D} key={`2d-${graphKey}`} />
         )}
 
         {!loading && !error && graph.nodes.length === 0 && (
