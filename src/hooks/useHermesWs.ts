@@ -39,6 +39,10 @@ export function useHermesWs() {
   const attemptRef = useRef(0)
   const connectFnRef = useRef<(() => void) | null>(null)
   const sessionBoundRef = useRef(false)
+  // Track if we're in the middle of switching sessions
+  const switchingSessionRef = useRef(false)
+  // Track intentional WebSocket closes (session switch, manual reconnect)
+  const intentionalCloseRef = useRef(false)
 
   const config = getHermesConfig()
 
@@ -71,6 +75,18 @@ export function useHermesWs() {
     }
   }, [])
 
+  // Close existing WebSocket without marking as stopped (for session switching)
+  const closeWs = useCallback(() => {
+    if (wsRef.current) {
+      console.log('[Jarvis Hub] Closing existing WebSocket')
+      intentionalCloseRef.current = true
+      wsRef.current.close()
+      wsRef.current = null
+    }
+    setIsConnected(false)
+    stopHeartbeat()
+  }, [stopHeartbeat])
+
   const scheduleReconnect = useCallback(() => {
     if (stoppedRef.current) return
     cancelReconnect()
@@ -88,6 +104,9 @@ export function useHermesWs() {
   const doConnect = useCallback(() => {
     if (stoppedRef.current) return
     cancelReconnect()
+
+    // Close any existing WebSocket before creating a new one
+    closeWs()
 
     // Create a fresh ready promise for this connection attempt
     readyPromiseRef.current = new Promise<void>((resolve) => {
@@ -128,20 +147,26 @@ export function useHermesWs() {
           // Handle gateway.ready — establish a session
           if (type === 'gateway.ready' && !stoppedRef.current) {
             log('info', 'Hermes terminal connected')
+            console.log('[Jarvis Hub] gateway.ready received, sessionIdRef:', sessionIdRef.current, 'switching:', switchingSessionRef.current)
             const establishSession = async () => {
               try {
                 const rpc = rpcRef.current
                 if (!rpc) return
                 if (sessionIdRef.current) {
+                  console.log('[Jarvis Hub] Resuming session:', sessionIdRef.current)
                   const result = await rpc('session.resume', { session_id: sessionIdRef.current })
+                  console.log('[Jarvis Hub] session.resume result:', result)
                   setSessionIdState(result?.session_id || config.sessionId)
                 } else {
+                  console.log('[Jarvis Hub] Creating new session')
                   const result = await rpc('session.create', { cols: 80 })
+                  console.log('[Jarvis Hub] session.create result:', result)
                   setSessionIdState(result?.session_id || config.sessionId)
                 }
                 sessionBoundRef.current = true
-              } catch {
-                log('error', 'Failed to create/resume session')
+              } catch (err) {
+                console.error('[Jarvis Hub] Failed to create/resume session:', err)
+                log('error', `Failed to create/resume session: ${err instanceof Error ? err.message : String(err)}`)
               } finally {
                 readyResolveRef.current?.()
               }
@@ -167,7 +192,7 @@ export function useHermesWs() {
     }
 
     ws.onclose = (e) => {
-      console.log('[Jarvis Hub] WS closed:', e.code, e.reason)
+      console.log('[Jarvis Hub] WS closed:', e.code, e.reason, 'intentional:', intentionalCloseRef.current)
       setIsConnected(false)
       stopHeartbeat()
       // Reject any pending RPC so the caller doesn't hang forever
@@ -180,10 +205,11 @@ export function useHermesWs() {
         cb(new Error('WebSocket closed'), null)
       }
       pendingRef.current.clear()
-      // Mark this connection as done; schedule reconnect unless stopped
-      if (!stoppedRef.current) {
+      // Mark this connection as done; schedule reconnect unless stopped or intentional close
+      if (!stoppedRef.current && !intentionalCloseRef.current) {
         scheduleReconnect()
       }
+      intentionalCloseRef.current = false
     }
 
     ws.onerror = (err) => {
@@ -238,6 +264,7 @@ export function useHermesWs() {
 
   const sendCommand = useCallback(async (command: string) => {
     log('info', `> ${command}`)
+    console.log('[Jarvis Hub] sendCommand, sessionId:', sessionId, 'config.sessionId:', config.sessionId)
     try {
       const sid = sessionId || config.sessionId
       await rpc('prompt.submit', {
@@ -245,34 +272,35 @@ export function useHermesWs() {
         text: command,
       })
     } catch (err: any) {
+      console.error('[Jarvis Hub] sendCommand error:', err)
       log('error', String(err?.message || err))
     }
   }, [log, rpc, sessionId, config.sessionId])
 
-  // Wrapped setSessionId: also resumes the session on the active WS
+  // Wrapped setSessionId: force full WS reconnect when session changes
+  // This is more reliable than session.resume on an active connection
   const setSessionId = useCallback(async (newId: string | null) => {
+    console.log('[Jarvis Hub] setSessionId called:', newId)
     sessionIdRef.current = newId
     setSessionIdState(newId)
     sessionBoundRef.current = false
-    if (newId && wsRef.current?.readyState === WebSocket.OPEN) {
+    
+    // Force reconnect on session change - this ensures clean session binding
+    if (!stoppedRef.current) {
+      switchingSessionRef.current = true
+      doConnect()
       try {
-        await rpc('session.resume', { session_id: newId })
+        await readyPromiseRef.current
         sessionBoundRef.current = true
-      } catch {
-        log('error', 'Session resume failed, reconnecting...')
-        if (!stoppedRef.current) {
-          doConnect()
-          try {
-            await readyPromiseRef.current
-            await rpc('session.resume', { session_id: newId })
-            sessionBoundRef.current = true
-          } catch {
-            log('error', 'Session resume failed after reconnect')
-          }
-        }
+        console.log('[Jarvis Hub] Session bound after reconnect:', newId)
+      } catch (err) {
+        console.error('[Jarvis Hub] Failed to bind session after reconnect:', err)
+        log('error', `Session bind failed: ${err instanceof Error ? err.message : String(err)}`)
+      } finally {
+        switchingSessionRef.current = false
       }
     }
-  }, [rpc, log, doConnect])
+  }, [log, doConnect])
 
   // Define connect/disconnect FIRST so they can be used in useEffect below
   const connect = useCallback(async () => {
@@ -293,6 +321,7 @@ export function useHermesWs() {
     cancelReconnect()
     stopHeartbeat()
     if (wsRef.current) {
+      intentionalCloseRef.current = true
       wsRef.current.close()
       wsRef.current = null
     }
