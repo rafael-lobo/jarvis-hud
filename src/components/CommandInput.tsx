@@ -24,6 +24,11 @@ export function CommandInput({
     e.preventDefault()
     const cmd = input.trim()
     if (!cmd) return
+    // Block slash commands for now (feature to be added later)
+    if (cmd.startsWith('/')) {
+      console.log('[Jarvis Hub] Slash commands are not yet supported')
+      return
+    }
     onSubmit(cmd)
     setInput('')
     inputRef.current?.focus()
