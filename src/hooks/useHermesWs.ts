@@ -38,6 +38,7 @@ export function useHermesWs() {
   const pendingRpcRef = useRef<{ reject: (err: Error) => void } | null>(null)
   const attemptRef = useRef(0)
   const connectFnRef = useRef<(() => void) | null>(null)
+  const sessionBoundRef = useRef(false)
 
   const config = getHermesConfig()
 
@@ -107,7 +108,7 @@ export function useHermesWs() {
       startHeartbeat()
     }
 
-    ws.onmessage = (msg) => {
+    ws.onmessage = async (msg) => {
       try {
         const frame: WsMessage = JSON.parse(msg.data)
 
@@ -127,7 +128,7 @@ export function useHermesWs() {
           // Handle gateway.ready — establish a session
           if (type === 'gateway.ready' && !stoppedRef.current) {
             log('info', 'Hermes terminal connected')
-            const newSession = async () => {
+            const establishSession = async () => {
               try {
                 const rpc = rpcRef.current
                 if (!rpc) return
@@ -138,12 +139,14 @@ export function useHermesWs() {
                   const result = await rpc('session.create', { cols: 80 })
                   setSessionIdState(result?.session_id || config.sessionId)
                 }
+                sessionBoundRef.current = true
               } catch {
                 log('error', 'Failed to create/resume session')
+              } finally {
+                readyResolveRef.current?.()
               }
-              readyResolveRef.current?.()
             }
-            newSession()
+            await establishSession()
           }
 
           // Only log tool/status/error events to terminal. message.delta and
@@ -202,6 +205,10 @@ export function useHermesWs() {
     // Wait for ready (gateway.ready + session.resume/create)
     if (method !== 'session.resume' && method !== 'session.create') {
       await readyPromiseRef.current
+      // Also wait for session to be bound to this WebSocket
+      while (!sessionBoundRef.current) {
+        await new Promise(r => setTimeout(r, 50))
+      }
     }
 
     if (ws.readyState !== WebSocket.OPEN) {
@@ -246,9 +253,11 @@ export function useHermesWs() {
   const setSessionId = useCallback(async (newId: string | null) => {
     sessionIdRef.current = newId
     setSessionIdState(newId)
+    sessionBoundRef.current = false
     if (newId && wsRef.current?.readyState === WebSocket.OPEN) {
       try {
         await rpc('session.resume', { session_id: newId })
+        sessionBoundRef.current = true
       } catch {
         log('error', 'Session resume failed, reconnecting...')
         if (!stoppedRef.current) {
@@ -256,6 +265,7 @@ export function useHermesWs() {
           try {
             await readyPromiseRef.current
             await rpc('session.resume', { session_id: newId })
+            sessionBoundRef.current = true
           } catch {
             log('error', 'Session resume failed after reconnect')
           }
@@ -287,6 +297,7 @@ export function useHermesWs() {
       wsRef.current = null
     }
     setIsConnected(false)
+    sessionBoundRef.current = false
   }, [cancelReconnect, stopHeartbeat])
 
   // Auto-connect on mount (connect() handles token fetching internally)
