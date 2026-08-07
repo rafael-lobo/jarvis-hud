@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useMemo } from 'react'
 import type { LogEntry, StreamState } from '../types'
 
 const levelColor: Record<LogEntry['level'], string> = {
@@ -23,6 +23,20 @@ export function HermesTerminal({ logs, isConnected, streamState, streamingText, 
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight })
   }, [logs, streamingText])
 
+  // Filter out tool/thinking logs since they're shown as live indicators
+  const displayLogs = useMemo(() => {
+    return logs.filter(log => {
+      // Filter out tool and thinking logs - they're shown via streamState/activeTool
+      if (log.level === 'info') {
+        const msg = log.message
+        if (msg.startsWith('Tool:') || msg.startsWith('Tool done:') || msg.startsWith('Thinking')) {
+          return false
+        }
+      }
+      return true
+    })
+  }, [logs])
+
   const time = (ts: number) =>
     new Date(ts).toLocaleTimeString('en-US', { hour12: false })
 
@@ -37,10 +51,10 @@ export function HermesTerminal({ logs, isConnected, streamState, streamingText, 
       </div>
 
       <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 py-3 space-y-1 font-mono text-[11px] leading-relaxed">
-        {logs.length === 0 && streamState === 'idle' && (
+        {displayLogs.length === 0 && streamState === 'idle' && (
           <div className="text-[#5a5a8a] italic">Awaiting input...</div>
         )}
-        {logs.map((log) => (
+        {displayLogs.map((log) => (
           <div key={log.id} className="animate-fade-in flex gap-2">
             <span className="text-[#5a5a8a] shrink-0">[{time(log.timestamp)}]</span>
             <span className="shrink-0" style={{ color: levelColor[log.level] }}>{log.level.toUpperCase().padStart(5)}</span>

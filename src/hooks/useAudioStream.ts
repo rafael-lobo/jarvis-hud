@@ -2,7 +2,7 @@ import { useRef, useCallback, useState } from 'react'
 import { getHermesConfig, fetchAuthToken } from '../services/hermesApi'
 
 export function useAudioStream() {
-  const [isStreaming, setIsStreaming] = useState(true) // TTS enabled by default
+  const [isStreaming, setIsStreaming] = useState(false) // TTS disabled by default
   const [isRecording, setIsRecording] = useState(false)
   const mediaRecorderRef = useRef<MediaRecorder | null>(null)
   const audioChunksRef = useRef<Blob[]>([])
@@ -114,12 +114,18 @@ export function useAudioStream() {
         },
         body: JSON.stringify({ text, provider: 'edge' }),
       })
-      
+
       if (res.ok) {
         const data = await res.json()
         if (data.data_url) {
           const audio = new Audio(data.data_url)
-          await audio.play()
+          // Handle autoplay policy - play may need user interaction
+          const playPromise = audio.play()
+          if (playPromise) {
+            playPromise.catch((err) => {
+              console.warn('TTS autoplay blocked, needs user interaction:', err)
+            })
+          }
         }
       }
     } catch (err) {

@@ -1,4 +1,4 @@
-import { useState, useRef, type FormEvent } from 'react'
+import { useState, useRef, type FormEvent, useEffect } from 'react'
 
 interface Props {
   isStreaming: boolean
@@ -19,6 +19,9 @@ export function CommandInput({
 }: Props) {
   const [input, setInput] = useState('')
   const inputRef = useRef<HTMLInputElement>(null)
+  const voiceButtonRef = useRef<HTMLButtonElement>(null)
+  const pressTimerRef = useRef<number | null>(null)
+  const isLongPressRef = useRef(false)
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault()
@@ -34,16 +37,53 @@ export function CommandInput({
     inputRef.current?.focus()
   }
 
-  const handleVoiceClick = async () => {
-    if (!isStreaming) {
-      onToggleVoice()
+  // Push-to-talk: onMouseDown starts recording after short delay
+  const handleMouseDown = (e: React.MouseEvent) => {
+    e.preventDefault()
+    isLongPressRef.current = false
+    pressTimerRef.current = window.setTimeout(() => {
+      isLongPressRef.current = true
+      if (!isStreaming) {
+        onToggleVoice()
+      }
       onStartRecording()
-    } else if (isRecording) {
+    }, 150) // 150ms to distinguish tap from hold
+  }
+
+  const handleMouseUp = async (e: React.MouseEvent) => {
+    e.preventDefault()
+    if (pressTimerRef.current) {
+      clearTimeout(pressTimerRef.current)
+      pressTimerRef.current = null
+    }
+    if (isLongPressRef.current && isRecording) {
       await onStopRecording()
-    } else {
+    } else if (!isLongPressRef.current && !isRecording) {
+      // Tap (not hold) - toggle voice mode
       onToggleVoice()
     }
   }
+
+  const handleMouseLeave = async (e: React.MouseEvent) => {
+    e.preventDefault()
+    if (pressTimerRef.current) {
+      clearTimeout(pressTimerRef.current)
+      pressTimerRef.current = null
+    }
+    if (isLongPressRef.current && isRecording) {
+      await onStopRecording()
+    }
+    isLongPressRef.current = false
+  }
+
+  // Clear timer on unmount
+  useEffect(() => {
+    return () => {
+      if (pressTimerRef.current) {
+        clearTimeout(pressTimerRef.current)
+      }
+    }
+  }, [])
 
   return (
     <div className="flex flex-col gap-2 px-3 py-2 border-t border-[#1a1a4e]">
@@ -71,7 +111,10 @@ export function CommandInput({
       </form>
 
       <button
-        onClick={handleVoiceClick}
+        ref={voiceButtonRef}
+        onMouseDown={handleMouseDown}
+        onMouseUp={handleMouseUp}
+        onMouseLeave={handleMouseLeave}
         className={`flex items-center justify-center gap-2 px-4 py-1.5 rounded-full border text-[10px] font-mono tracking-wider
                     transition-all duration-300 cursor-pointer
                     ${isStreaming
@@ -82,7 +125,7 @@ export function CommandInput({
                     }`}
       >
         <span className={`w-1.5 h-1.5 rounded-full ${isRecording ? 'bg-[#ff1744] animate-pulse' : isStreaming ? 'bg-[#00e676] animate-pulse' : 'bg-[#5a5a8a]'}`} />
-        {isRecording ? 'RECORDING...' : isStreaming ? 'VOICE MODE' : 'VOICE INPUT'}
+        {isRecording ? 'RECORDING...' : isStreaming ? 'VOICE MODE (HOLD)' : 'VOICE INPUT'}
       </button>
     </div>
   )

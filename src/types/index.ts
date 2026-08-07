@@ -14,6 +14,7 @@ export interface GraphNode {
   name: string
   val?: number
   color?: string
+  tags?: string[]
 }
 
 export interface GraphLink {

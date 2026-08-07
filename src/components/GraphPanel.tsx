@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback, useEffect } from 'react'
+import { useState, useRef, useCallback, useEffect, useMemo } from 'react'
 import type { GraphData, GraphNode } from '../types'
 import ForceGraph2D from 'react-force-graph-2d'
 import ForceGraph3D from 'react-force-graph-3d'
@@ -21,30 +21,138 @@ function fuzzyMatch(text: string, query: string) {
   return qi === q.length
 }
 
+// Extract unique folders, tags, and communities from graph data
+function extractFilters(nodes: GraphNode[]) {
+  const folders = new Set<string>()
+  const tags = new Set<string>()
+  const communities = new Set<string>()
+
+  nodes.forEach(node => {
+    // Extract folder from path (e.g., "Infrastructure/Jarvis-Hub" -> "Infrastructure")
+    if (node.name.includes('/')) {
+      const folder = node.name.substring(0, node.name.lastIndexOf('/'))
+      folders.add(folder)
+    } else {
+      folders.add('root')
+    }
+
+    // Extract tags from node metadata
+    if (node.tags && Array.isArray(node.tags)) {
+      node.tags.forEach(tag => tags.add(tag))
+    }
+  })
+
+  // Community detection placeholder - could use force-graph's community detection
+  // For now, we'll leave empty or use folder as community proxy
+
+  return {
+    folders: Array.from(folders).sort(),
+    tags: Array.from(tags).sort(),
+    communities: Array.from(communities).sort(),
+  }
+}
+
 export function GraphPanel({ graph, loading, error, onReload }: Props) {
   const fgRef = useRef<any>(null)
+  const panelRef = useRef<HTMLDivElement>(null)
   const [selectedNode, setSelectedNode] = useState<GraphNode | null>(null)
   const [drawerContent, setDrawerContent] = useState<string | null>(null)
   const [drawerLoading, setDrawerLoading] = useState(false)
   const [filter, setFilter] = useState('')
+  const [folderFilter, setFolderFilter] = useState<string>('all')
+  const [tagFilter, setTagFilter] = useState<string>('all')
+  const [communityFilter, setCommunityFilter] = useState<string>('all')
+  const [minConnections, setMinConnections] = useState<number>(0)
   const [view3d, setView3d] = useState(true)
   const [graphKey, setGraphKey] = useState(0)
+  const [containerSize, setContainerSize] = useState({ width: 0, height: 0 })
+
+  // Extract filter options from graph data
+  const filterOptions = useMemo(() => extractFilters(graph.nodes), [graph.nodes])
+
+  // ResizeObserver to track panel size
+  useEffect(() => {
+    const panel = panelRef.current
+    if (!panel) return
+
+    const resizeObserver = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        const { width, height } = entry.contentRect
+        if (width > 0 && height > 0) {
+          setContainerSize({ width, height })
+        }
+      }
+    })
+
+    resizeObserver.observe(panel)
+    return () => resizeObserver.disconnect()
+  }, [])
 
   // Filter nodes
-  const filtered = filter.trim()
-    ? (() => {
-        const filteredIds = new Set(graph.nodes.filter(n => fuzzyMatch(n.name, filter)).map(n => n.id))
-        return {
-          nodes: graph.nodes.filter(n => filteredIds.has(n.id)),
-          links: graph.links.filter(l => {
-            const lk = l as any
-            const src = typeof lk.source === 'object' ? lk.source.id : lk.source
-            const tgt = typeof lk.target === 'object' ? lk.target.id : lk.target
-            return filteredIds.has(src) && filteredIds.has(tgt)
-          }),
-        }
-      })()
-    : graph
+  const filtered = useMemo(() => {
+    let filteredIds = new Set<string>()
+
+    // Start with all nodes
+    if (!filter.trim() && folderFilter === 'all' && tagFilter === 'all' && communityFilter === 'all' && minConnections === 0) {
+      filteredIds = new Set(graph.nodes.map(n => n.id))
+    } else {
+      // Apply text filter
+      let candidateIds = filter.trim()
+        ? new Set(graph.nodes.filter(n => fuzzyMatch(n.name, filter)).map(n => n.id))
+        : new Set(graph.nodes.map(n => n.id))
+
+      // Apply folder filter
+      if (folderFilter !== 'all') {
+        candidateIds = new Set(
+          [...candidateIds].filter(id => {
+            const node = graph.nodes.find(n => n.id === id)
+            if (!node) return false
+            const folder = node.name.includes('/') ? node.name.substring(0, node.name.lastIndexOf('/')) : 'root'
+            return folder === folderFilter
+          })
+        )
+      }
+
+      // Apply tag filter
+      if (tagFilter !== 'all') {
+        candidateIds = new Set(
+          [...candidateIds].filter(id => {
+            const node = graph.nodes.find(n => n.id === id)
+            if (!node) return false
+            return node.tags && node.tags.includes(tagFilter)
+          })
+        )
+      }
+
+      // Apply min connections filter
+      if (minConnections > 0) {
+        // Count connections for each node
+        const connectionCount = new Map<string, number>()
+        graph.links.forEach(l => {
+          const lk = l as any
+          const src = typeof lk.source === 'object' ? lk.source.id : lk.source
+          const tgt = typeof lk.target === 'object' ? lk.target.id : lk.target
+          connectionCount.set(src, (connectionCount.get(src) || 0) + 1)
+          connectionCount.set(tgt, (connectionCount.get(tgt) || 0) + 1)
+        })
+        candidateIds = new Set(
+          [...candidateIds].filter(id => (connectionCount.get(id) || 0) >= minConnections)
+        )
+      }
+
+      filteredIds = candidateIds
+    }
+
+    return {
+      nodes: graph.nodes.filter(n => filteredIds.has(n.id)),
+      links: graph.links.filter(l => {
+        const lk = l as any
+        const src = typeof lk.source === 'object' ? lk.source.id : lk.source
+        const tgt = typeof lk.target === 'object' ? lk.target.id : lk.target
+        return filteredIds.has(src) && filteredIds.has(tgt)
+      }),
+    }
+  }, [graph, filter, folderFilter, tagFilter, communityFilter, minConnections])
 
   // Auto-center on data load/change
   useEffect(() => {
@@ -107,8 +215,8 @@ export function GraphPanel({ graph, loading, error, onReload }: Props) {
     cooldownTicks: 200, // Longer cooldown then freeze
     onNodeClick: handleNodeClick,
     enableNodeDrag: true,
-    width: undefined,
-    height: undefined,
+    width: containerSize.width || undefined,
+    height: containerSize.height || undefined,
   }
 
   // 3D: Fixed camera controls, auto-center
@@ -130,15 +238,15 @@ export function GraphPanel({ graph, loading, error, onReload }: Props) {
     onNodeClick: handleNodeClick,
     enableNodeDrag: true,
     enableNavigationControls: true, // Show zoom/rotate buttons
-    width: undefined,
-    height: undefined,
+    width: containerSize.width || undefined,
+    height: containerSize.height || undefined,
   }
 
   return (
-    <div className="h-full flex flex-col">
+    <div className="h-full flex flex-col" ref={panelRef}>
       <div className="flex items-center justify-between px-4 py-2 border-b border-[#1a1a4e]">
         <span className="text-[10px] tracking-[0.25em] text-[#5a5a8a]">OBSIDIAN GRAPH</span>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2">
           <input
             type="text"
             placeholder="FILTER NODES..."
@@ -146,6 +254,53 @@ export function GraphPanel({ graph, loading, error, onReload }: Props) {
             onChange={e => setFilter(e.target.value)}
             className="bg-[#0a0a1a] border border-[#1a1a4e] rounded px-2 py-0.5 text-[10px]
                        text-[#c8c8e0] w-32 outline-none focus:border-[#00e5ff] transition-colors
+                       placeholder:text-[#3a3a5a]"
+          />
+          <select
+            value={folderFilter}
+            onChange={e => setFolderFilter(e.target.value)}
+            className="bg-[#0a0a1a] border border-[#1a1a4e] rounded px-2 py-0.5 text-[10px]
+                       text-[#c8c8e0] outline-none focus:border-[#00e5ff] transition-colors
+                       w-32"
+          >
+            <option value="all">ALL FOLDERS</option>
+            {filterOptions.folders.map(f => (
+              <option key={f} value={f}>{f}</option>
+            ))}
+          </select>
+          <select
+            value={tagFilter}
+            onChange={e => setTagFilter(e.target.value)}
+            className="bg-[#0a0a1a] border border-[#1a1a4e] rounded px-2 py-0.5 text-[10px]
+                       text-[#c8c8e0] outline-none focus:border-[#00e5ff] transition-colors
+                       w-24"
+          >
+            <option value="all">ALL TAGS</option>
+            {filterOptions.tags.map(t => (
+              <option key={t} value={t}>{t}</option>
+            ))}
+          </select>
+          <select
+            value={communityFilter}
+            onChange={e => setCommunityFilter(e.target.value)}
+            className="bg-[#0a0a1a] border border-[#1a1a4e] rounded px-2 py-0.5 text-[10px]
+                       text-[#c8c8e0] outline-none focus:border-[#00e5ff] transition-colors
+                       w-28"
+          >
+            <option value="all">ALL COMMUNITIES</option>
+            {filterOptions.communities.map(c => (
+              <option key={c} value={c}>{c}</option>
+            ))}
+          </select>
+          <input
+            type="number"
+            placeholder="MIN CONN"
+            value={minConnections}
+            onChange={e => setMinConnections(Number(e.target.value))}
+            min={0}
+            max={100}
+            className="bg-[#0a0a1a] border border-[#1a1a4e] rounded px-2 py-0.5 text-[10px]
+                       text-[#c8c8e0] w-16 outline-none focus:border-[#00e5ff] transition-colors
                        placeholder:text-[#3a3a5a]"
           />
           <button
@@ -189,15 +344,17 @@ export function GraphPanel({ graph, loading, error, onReload }: Props) {
           </div>
         )}
 
-        {graph.nodes.length > 0 && (
-          view3d
-            ? <ForceGraph3D {...props3D} key={`3d-${graphKey}`} />
-            : <ForceGraph2D {...props2D} key={`2d-${graphKey}`} />
+        {filtered.nodes.length > 0 && (
+          <div className="absolute inset-0" ref={fgRef}>
+            {view3d
+              ? <ForceGraph3D {...props3D} key={`3d-${graphKey}`} />
+              : <ForceGraph2D {...props2D} key={`2d-${graphKey}`} />}
+          </div>
         )}
 
-        {!loading && !error && graph.nodes.length === 0 && (
+        {!loading && !error && filtered.nodes.length === 0 && (
           <div className="absolute inset-0 flex items-center justify-center">
-            <p className="text-[#5a5a8a] text-[10px]">No graph data available</p>
+            <p className="text-[#5a5a8a] text-[10px]">No nodes match current filters</p>
           </div>
         )}
 
