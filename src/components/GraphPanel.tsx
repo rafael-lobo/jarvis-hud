@@ -345,7 +345,7 @@ export function GraphPanel({ graph, loading, error, onReload }: Props) {
         )}
 
         {filtered.nodes.length > 0 && (
-          <div className="absolute inset-0" ref={fgRef}>
+          <div className="absolute inset-0 z-10" ref={fgRef}>
             {view3d
               ? <ForceGraph3D {...props3D} key={`3d-${graphKey}`} />
               : <ForceGraph2D {...props2D} key={`2d-${graphKey}`} />}

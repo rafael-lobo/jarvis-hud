@@ -138,6 +138,13 @@ export function Dashboard() {
     }
   }, [stream.streamState])
 
+  // Track when streaming starts to auto-play TTS on completion
+  useEffect(() => {
+    if (stream.streamState === 'streaming' && audio.isStreaming) {
+      setTtsPending(true)
+    }
+  }, [stream.streamState, audio.isStreaming])
+
   // Auto-play TTS when assistant response completes (streaming -> idle with text)
   useEffect(() => {
     if (stream.streamState === 'idle' && stream.streamingText && audio.isStreaming && ttsPending) {
