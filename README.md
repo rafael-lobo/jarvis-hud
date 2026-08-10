@@ -4,10 +4,10 @@ A local-first "Jarvis Hub" application featuring a single-screen dashboard with 
 
 ## 🎯 Features
 
-- **Central Command & Voice Streaming**: Text input + push-to-talk voice input (Groq STT + Edge TTS)
+- **Central Command & Voice Streaming**: Hermes native voice streaming (primary) + push-to-talk (interim) + text chat fallback
 - **Hermes HUD Terminal**: Real-time terminal output, execution logs, and conversational responses via WebSocket
 - **Interactive Obsidian Graph View**: Dynamic knowledge graph (nodes = markdown files, edges = wikilinks/folder structure)
-- **Visual "Jarvis Core"**: Animated SVG ring that transitions states (idle/thinking/speaking/listening/tool_use/error)
+- **Visual "Jarvis Core"**: Animated Lava Sphere (Three.js) that transitions states (idle/thinking/speaking/listening/tool_use/error)
 
 ## 🚀 Quick Start
 
@@ -25,7 +25,7 @@ cd /home/lobo/projects/jarvis-hud
 ```
 
 This starts:
-- **Graph API Server** (port 3001) - serves Obsidian graph data
+- **Backend API Server** (port 3001) - serves Obsidian graph, system metrics, Hermes data
 - **Frontend Dev Server** (port 5173) - Vite + React dashboard
 - **Hermes Dashboard** (port 8000) - if not already running
 
@@ -52,7 +52,7 @@ ssh hermes-vps
 ## 🛑 Stop / Restart
 
 ```bash
-./stop.sh      # Stop Jarvis Hub services (Graph API + Frontend)
+./stop.sh      # Stop Jarvis Hub services (Backend + Frontend)
 ./restart.sh   # Restart all services
 ```
 
@@ -65,32 +65,34 @@ jarvis-hud/
 ├── start.sh              # Start all services
 ├── stop.sh               # Stop services
 ├── restart.sh            # Restart all services
-├── server.js             # Obsidian Graph API server (port 3001)
-├── src/
-│   ├── components/
-│   │   ├── Dashboard.tsx         # Main layout (25%/50%/25%)
-│   │   ├── CommandCenter.tsx     # Input + Voice toggle + Jarvis Core
-│   │   ├── HermesTerminal.tsx    # Terminal logs via WebSocket
-│   │   ├── JarvisCore.tsx        # Animated SVG ring (200px, 6 rings, particles)
-│   │   ├── HermesTerminal.tsx    # Terminal logs with streaming
-│   │   ├── GraphPanel.tsx        # react-force-graph-2d visualization
-│   │   ├── CommandCenter.tsx     # Input + Voice toggle
-│   │   └── JarvisCore.tsx        # Animated SVG core
-│   ├── hooks/
-│   │   ├── useHermesWs.ts        # WebSocket connection with reconnect/heartbeat
-│   │   ├── useHermesStream.ts    # Streaming events (delta, tools, turn)
-│   │   ├── useAudioStream.ts     # Push-to-talk (MediaRecorder + REST STT/TTS)
-│   │   └── useObsidianGraph.ts   # Graph data fetching
-│   ├── services/
-│   │   ├── hermesApi.ts          # WebSocket + REST Hermes API
-│   │   └── obsidianApi.ts        # Graph API client
-│   ├── services/
-│   │   ├── hermesApi.ts          # WebSocket JSON-RPC + REST
-│   │   └── obsidianApi.ts        # Graph API client
-│   ├── types/index.ts            # TypeScript types
-│   └── index.css                 # Tailwind + HUD animations
-├── server.js                     # Obsidian Graph API (Express)
-├── start.sh / stop.sh / restart.sh
+├── SPEC.md               # Full project specification
+├── backend/              # Node.js/Express API server
+│   ├── server.js         # HTTP + WebSocket server (port 3001)
+│   ├── collectors/       # Data gatherers (mtime-cached)
+│   │   ├── hermes.js     # Hermes state: memory, skills, sessions, cron, costs
+│   │   ├── obsidian.js   # Vault graph: nodes=files, edges=wikilinks+folders
+│   │   ├── system.js     # CPU, RAM, disk, load
+│   │   └── memory.js     # Mnemosyne: working/episodic/semantic/persona
+│   └── utils.js          # Shared helpers
+├── frontend/             # React + Vite + TypeScript
+│   ├── src/
+│   │   ├── components/
+│   │   │   ├── LavaSphere.tsx          # Three.js central visualizer
+│   │   │   ├── GraphPanel.tsx          # 2D/3D Obsidian graph
+│   │   │   ├── HermesTerminal.tsx      # Streaming terminal logs
+│   │   │   ├── CommandInput.tsx        # Voice + text input
+│   │   │   ├── SessionSelector.tsx     # Header dropdown
+│   │   │   ├── MemoryPanel.tsx         # Mnemosyne tiers
+│   │   │   ├── ObservabilityPanel.tsx  # Token costs, health
+│   │   │   └── CronPanel.tsx           # Cron job management
+│   │   ├── hooks/                      # useHermesWs, useAudioStream, etc.
+│   │   ├── services/                   # hermesApi, obsidianApi
+│   │   ├── types/                      # Shared TS interfaces
+│   │   └── styles/tokens.css           # Design tokens (CSS variables)
+│   ├── index.html
+│   ├── package.json
+│   └── vite.config.ts
+├── shared/               # Shared TypeScript types
 ├── package.json
 ├── vite.config.ts
 └── tsconfig.json
@@ -106,10 +108,13 @@ jarvis-hud/
 | `HERMES_WS_URL` | `ws://localhost:8000` | Hermes WebSocket URL |
 | `HERMES_API_URL` | `http://localhost:8000` | Hermes REST API URL |
 | `HERMES_AUTH_TOKEN` | (from dashboard) | Hermes session token |
+| `VOICE_VAD_ENABLED` | `false` | Silero VAD for auto-stop |
+| `AGENTS_CONFIG_PATH` | `~/.jarvis-hud/agents.json` | Agent delegation config |
 
 ### Hermes Config (`~/.hermes/config.yaml`)
 
 For streaming events, ensure:
+
 ```yaml
 streaming:
   enabled: true
@@ -118,20 +123,32 @@ streaming:
 
 ## 🎮 Usage
 
-### Voice Input (Push-to-Talk)
-1. Click **"VOICE INPUT"** → button turns green **"VOICE MODE"**
-2. Click again → red **"RECORDING..."** (records audio)
-3. Click again → stops recording, transcribes via Groq STT, sends as command
-4. Response plays via Edge TTS
+### Voice Input (Primary — Hermes Native Streaming)
 
-### Text Commands
+**Target**: Hermes native voice mode via WebSocket audio streaming (mic → Hermes → speaker)
+
+**Current Interim**: Push-to-talk (MediaRecorder → Groq STT → Hermes → Edge TTS)
+1. Click **mic button** or hold **Space** → starts recording
+2. Speak → release to send (or VAD auto-stops on silence)
+3. Response plays via Hermes TTS (streaming chunks)
+
+### Text Commands (Fallback)
+
 Type in the input field and press **SEND** or press Enter.
 
 ### Obsidian Graph
-- **Nodes**: Markdown files (colored by folder)
+
+- **Nodes**: Markdown files (uniform cyan, sized by connections)
 - **Edges**: Wikilinks `[[...]]` + folder structure
-- **Click node**: Zoom to node
-- **Refresh button**: Reload graph data
+- **Click node**: Zoom to node + open side drawer with content
+- **Filters**: Text (fuzzy), Folder, Tag, Community, Min Connections
+- **2D default** (calm, no labels) / 3D toggleable
+
+### Session Management
+
+- Header dropdown: [New Session] + [Recent 5] + [Search...]
+- Auto-loads last session on startup (localStorage)
+- Switch sessions without page reload
 
 ## 🔧 Development
 
@@ -143,18 +160,27 @@ npm run lint     # Oxlint
 npm run preview  # Preview production build
 ```
 
+### Backend Development
+
+```bash
+cd /home/lobo/projects/jarvis-hud
+npm run dev:backend  # Start backend with nodemon (port 3001)
+```
+
 ## 📝 Key Files
 
 | File | Purpose |
 |------|---------|
 | `src/hooks/useHermesWs.ts` | WebSocket connection with auto-reconnect, heartbeat, session resume |
-| `src/hooks/useHermesStream.ts` | Streaming events (message.delta, tool.*, turn.*) |
-| `src/hooks/useAudioStream.ts` | Push-to-talk (MediaRecorder + REST STT/TTS) |
+| `src/hooks/useHermesStream.ts` | Streaming events (message.delta, tool.*, turn.*) — filters thinking |
+| `src/hooks/useAudioStream.ts` | Voice: push-to-talk (interim) → native streaming (target) |
 | `src/services/hermesApi.ts` | WebSocket JSON-RPC + REST fallback |
-| `src/components/JarvisCore.tsx` | 200px SVG with 6 rings, particles, states |
-| `src/components/HermesTerminal.tsx` | Terminal logs with streaming text |
-| `src/components/GraphPanel.tsx` | react-force-graph-2d visualization |
-| `server.js` | Express server for Obsidian Graph API |
+| `src/components/LavaSphere.tsx` | Three.js sphere, 6 rings, particles, FFT reactivity |
+| `src/components/GraphPanel.tsx` | 2D/3D graph, filters, side drawer |
+| `src/components/CommandInput.tsx` | Voice (primary) + text (fallback) input |
+| `backend/collectors/*.js` | mtime-cached data gatherers |
+| `server.js` | Express API (graph, files, system) |
+| `vite.config.ts` | Proxy for `/api` + WS to Hermes (8000) |
 
 ## 🔐 Security
 
@@ -165,10 +191,14 @@ npm run preview  # Preview production build
 
 ## 📋 TODO
 
-- [ ] Voice streaming WebSocket (when Hermes supports mic input WS)
-- [ ] TTS streaming chunked (requires OpenAI TTS provider)
+- [ ] Hermes native voice streaming WebSocket (voice mode)
+- [ ] TTS streaming chunked via Web Audio API
 - [ ] Config UI for URLs/tokens/vault path
 - [ ] Multiple vault support
+- [ ] Mnemosyne Memory Panel (read-only)
+- [ ] Observability Panel (token costs, health, agents)
+- [ ] Cron Job Management UI
+- [ ] Generic Agent Delegation Panel (FCC, Codex, Claude)
 - [ ] Unit tests
 
 ## 📄 License

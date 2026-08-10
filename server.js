@@ -171,9 +171,22 @@ app.get('/api/files/{*path}', async (req, res) => {
     console.log('[Server] File request:', req.params.path)
     console.log('[Server] req.path:', req.path)
     console.log('[Server] req.url:', req.url)
-    const filePath = path.join(VAULT_PATH, req.params.path.join('/'))
+    let filePath = path.join(VAULT_PATH, req.params.path.join('/'))
     console.log('[Server] Full path:', filePath)
-    const content = await readFile(filePath, 'utf-8')
+    let content
+    try {
+      content = await readFile(filePath, 'utf-8')
+    } catch (err) {
+      // Try with .md extension if not present
+      if (!filePath.endsWith('.md')) {
+        const mdPath = filePath + '.md'
+        console.log('[Server] Trying with .md:', mdPath)
+        content = await readFile(mdPath, 'utf-8')
+        filePath = mdPath
+      } else {
+        throw err
+      }
+    }
     console.log('[Server] Success!')
     res.json({ path: req.params.path.join('/'), content })
   } catch (err) {

@@ -2,11 +2,13 @@ import { useRef, useCallback, useState } from 'react'
 import { getHermesConfig, fetchAuthToken } from '../services/hermesApi'
 
 export function useAudioStream() {
-  const [isStreaming, setIsStreaming] = useState(true) // TTS enabled by default
+  const [ttsEnabled, setTtsEnabled] = useState(true) // TTS enabled by default
+  const [isPlaying, setIsPlaying] = useState(false)
   const [isRecording, setIsRecording] = useState(false)
   const mediaRecorderRef = useRef<MediaRecorder | null>(null)
   const audioChunksRef = useRef<Blob[]>([])
   const streamRef = useRef<MediaStream | null>(null)
+  const audioRef = useRef<HTMLAudioElement | null>(null)
 
   const cleanup = useCallback(() => {
     // Guard against calling stop() on an already-inactive recorder: this
@@ -62,7 +64,6 @@ export function useAudioStream() {
           cleanup()
           if (!blob.size) {
             console.error('Transcribe error: captured empty audio blob')
-            setIsStreaming(false)
             resolve(null)
             return
           }
@@ -86,16 +87,13 @@ export function useAudioStream() {
           if (res.ok) {
             const data = await res.json()
             const transcript = data.transcript || data.text || ''
-            setIsStreaming(false) // Reset streaming state after transcription
             resolve(transcript)
           } else {
             console.error('Transcribe failed:', res.status, await res.text().catch(() => ''))
-            setIsStreaming(false)
             resolve(null)
           }
         } catch (err) {
           console.error('Transcribe error:', err)
-          setIsStreaming(false)
           resolve(null)
         }
       }
@@ -104,6 +102,8 @@ export function useAudioStream() {
   }, [cleanup])
 
   const speak = useCallback(async (text: string) => {
+    if (!ttsEnabled) return
+
     try {
       const config = getHermesConfig()
       const res = await fetch(`${config.baseUrl}/api/audio/speak`, {
@@ -118,36 +118,55 @@ export function useAudioStream() {
       if (res.ok) {
         const data = await res.json()
         if (data.data_url) {
+          // Stop any currently playing audio
+          if (audioRef.current) {
+            audioRef.current.pause()
+            audioRef.current = null
+          }
+
           const audio = new Audio(data.data_url)
+          audioRef.current = audio
+          setIsPlaying(true)
+
+          audio.onended = () => {
+            setIsPlaying(false)
+            audioRef.current = null
+          }
+
+          audio.onerror = () => {
+            setIsPlaying(false)
+            audioRef.current = null
+          }
+
           // Handle autoplay policy - play may need user interaction
           const playPromise = audio.play()
           if (playPromise) {
             playPromise.catch((err) => {
               console.warn('TTS autoplay blocked, needs user interaction:', err)
+              setIsPlaying(false)
+              audioRef.current = null
             })
           }
         }
       }
     } catch (err) {
       console.error('TTS error:', err)
+      setIsPlaying(false)
     }
-  }, [])
+  }, [ttsEnabled])
 
   const toggle = useCallback(() => {
-    if (isStreaming) {
-      setIsStreaming(false)
-    } else {
-      setIsStreaming(true)
-    }
-  }, [isStreaming])
+    setTtsEnabled(prev => !prev)
+  }, [])
 
-  return { 
-    isStreaming, 
+  return {
+    ttsEnabled,
+    isPlaying,
     isRecording,
-    toggle, 
+    toggle,
     startRecording,
     stopRecordingAndTranscribe,
-    speak 
+    speak
   }
 }
 

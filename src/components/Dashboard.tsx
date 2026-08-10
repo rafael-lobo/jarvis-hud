@@ -119,7 +119,7 @@ export function Dashboard() {
   // Map stream events to visual state (audio recording takes priority)
   const state: SystemState = audio.isRecording
     ? 'listening'
-    : audio.isStreaming
+    : audio.isPlaying
       ? 'speaking'
       : stream.streamState === 'thinking'
         ? 'thinking'
@@ -140,18 +140,18 @@ export function Dashboard() {
 
   // Track when streaming starts to auto-play TTS on completion
   useEffect(() => {
-    if (stream.streamState === 'streaming' && audio.isStreaming) {
+    if (stream.streamState === 'streaming' && audio.ttsEnabled) {
       setTtsPending(true)
     }
-  }, [stream.streamState, audio.isStreaming])
+  }, [stream.streamState, audio.ttsEnabled])
 
   // Auto-play TTS when assistant response completes (streaming -> idle with text)
   useEffect(() => {
-    if (stream.streamState === 'idle' && stream.streamingText && audio.isStreaming && ttsPending) {
+    if (stream.streamState === 'idle' && stream.streamingText && audio.ttsEnabled && ttsPending) {
       audio.speak(stream.streamingText)
       setTtsPending(false)
     }
-  }, [stream.streamState, stream.streamingText, audio.isStreaming, ttsPending])
+  }, [stream.streamState, stream.streamingText, audio.ttsEnabled, ttsPending])
 
   const handleSessionSelect = useCallback((sessionId: string | null) => {
     if (sessionId === null) {
@@ -180,7 +180,7 @@ export function Dashboard() {
 
   const handleToggleVoice = useCallback(() => {
     audio.toggle()
-    if (!audio.isStreaming) setSystemState('idle')
+    if (!audio.ttsEnabled) setSystemState('idle')
   }, [audio])
 
   const handleStartRecording = useCallback(() => {
@@ -210,13 +210,13 @@ export function Dashboard() {
   const obsidianColor = graph.error ? 'text-[#ff1744]' : 'text-[#00e676]'
   const obsidianBg = graph.error ? 'bg-[#ff1744]/20 border-[#ff1744]' : 'bg-[#00e676]/20 border-[#00e676]'
 
-  const ttsStatus = audio.isStreaming ? 'ENABLED' : 'DISABLED'
-  const ttsColor = audio.isStreaming ? 'text-[#00e676]' : 'text-[#ff1744]'
-  const ttsBg = audio.isStreaming ? 'bg-[#00e676]/20 border-[#00e676]' : 'bg-[#ff1744]/20 border-[#ff1744]'
+  const ttsStatus = audio.ttsEnabled ? 'ENABLED' : 'DISABLED'
+  const ttsColor = audio.ttsEnabled ? 'text-[#00e676]' : 'text-[#ff1744]'
+  const ttsBg = audio.ttsEnabled ? 'bg-[#00e676]/20 border-[#00e676]' : 'bg-[#ff1744]/20 border-[#ff1744]'
 
-  const voiceStatus = audio.isStreaming ? 'ACTIVE' : 'INACTIVE'
-  const voiceColor = audio.isStreaming ? 'text-[#00e676]' : 'text-[#ff1744]'
-  const voiceBg = audio.isStreaming ? 'bg-[#00e676]/20 border-[#00e676]' : 'bg-[#ff1744]/20 border-[#ff1744]'
+  const voiceStatus = audio.ttsEnabled ? 'ACTIVE' : 'INACTIVE'
+  const voiceColor = audio.ttsEnabled ? 'text-[#00e676]' : 'text-[#ff1744]'
+  const voiceBg = audio.ttsEnabled ? 'bg-[#00e676]/20 border-[#00e676]' : 'bg-[#ff1744]/20 border-[#ff1744]'
 
   // System state badge
   const stateLabels: Record<SystemState, string> = {
@@ -297,7 +297,7 @@ export function Dashboard() {
               />
             </div>
             <CommandInput
-              isStreaming={audio.isStreaming}
+              isStreaming={audio.ttsEnabled}
               isRecording={audio.isRecording}
               onToggleVoice={handleToggleVoice}
               onStartRecording={handleStartRecording}
@@ -337,7 +337,7 @@ export function Dashboard() {
 
         {/* Right: Graph (Collapsible) */}
         {!panelState.rightCollapsed && (
-          <section className="w-96 min-w-0 min-h-0 border-l border-[#1a1a4e] transition-all duration-300 ease-in-out">
+          <section className="w-96 min-w-0 min-h-0 flex flex-col border-l border-[#1a1a4e] transition-all duration-300 ease-in-out">
             {/* Right panel header with collapse button */}
             <div className="flex items-center justify-between px-2 py-1 border-b border-[#1a1a4e] bg-[#0d0d2b] shrink-0">
               <span className="text-[9px] text-[#5a5a8a] font-mono tracking-wider">GRAPH</span>
@@ -368,14 +368,15 @@ export function Dashboard() {
             stream.streamState === 'thinking' ? 'bg-[#ffab00] animate-pulse' :
             stream.streamState === 'tool_use' ? 'bg-[#00e5ff] animate-pulse' :
             audio.isRecording ? 'bg-[#ff1744] animate-pulse' :
-            audio.isStreaming ? 'bg-[#00e676] animate-pulse' :
+            audio.isPlaying ? 'bg-[#00e676] animate-pulse' :
             'bg-[#00e5ff]'
           }`} />
           {stream.streamState === 'streaming' ? 'STREAMING...' :
            stream.streamState === 'thinking' ? 'THINKING...' :
            stream.streamState === 'tool_use' ? `TOOL: ${stream.activeTool}` :
            audio.isRecording ? 'RECORDING...' :
-           audio.isStreaming ? 'VOICE MODE' :
+           audio.isPlaying ? 'SPEAKING...' :
+           audio.ttsEnabled ? 'VOICE MODE' :
            'STANDBY'}
         </span>
       </footer>

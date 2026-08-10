@@ -1,4 +1,5 @@
 import { useState, useRef, useCallback, useEffect, useMemo } from 'react'
+import * as THREE from 'three'
 import type { GraphData, GraphNode } from '../types'
 import ForceGraph2D from 'react-force-graph-2d'
 import ForceGraph3D from 'react-force-graph-3d'
@@ -21,14 +22,12 @@ function fuzzyMatch(text: string, query: string) {
   return qi === q.length
 }
 
-// Extract unique folders, tags, and communities from graph data
 function extractFilters(nodes: GraphNode[]) {
   const folders = new Set<string>()
   const tags = new Set<string>()
   const communities = new Set<string>()
 
   nodes.forEach(node => {
-    // Extract folder from path (e.g., "Infrastructure/Jarvis-Hub" -> "Infrastructure")
     if (node.name.includes('/')) {
       const folder = node.name.substring(0, node.name.lastIndexOf('/'))
       folders.add(folder)
@@ -36,14 +35,10 @@ function extractFilters(nodes: GraphNode[]) {
       folders.add('root')
     }
 
-    // Extract tags from node metadata
     if (node.tags && Array.isArray(node.tags)) {
       node.tags.forEach(tag => tags.add(tag))
     }
   })
-
-  // Community detection placeholder - could use force-graph's community detection
-  // For now, we'll leave empty or use folder as community proxy
 
   return {
     folders: Array.from(folders).sort(),
@@ -66,12 +61,12 @@ export function GraphPanel({ graph, loading, error, onReload }: Props) {
   const [view3d, setView3d] = useState(true)
   const [graphKey, setGraphKey] = useState(0)
   const [containerSize, setContainerSize] = useState({ width: 0, height: 0 })
+  const [isMounted, setIsMounted] = useState(false)
 
-  // Extract filter options from graph data
   const filterOptions = useMemo(() => extractFilters(graph.nodes), [graph.nodes])
 
-  // ResizeObserver to track panel size
   useEffect(() => {
+    setIsMounted(true)
     const panel = panelRef.current
     if (!panel) return
 
@@ -88,20 +83,16 @@ export function GraphPanel({ graph, loading, error, onReload }: Props) {
     return () => resizeObserver.disconnect()
   }, [])
 
-  // Filter nodes
   const filtered = useMemo(() => {
     let filteredIds = new Set<string>()
 
-    // Start with all nodes
     if (!filter.trim() && folderFilter === 'all' && tagFilter === 'all' && communityFilter === 'all' && minConnections === 0) {
       filteredIds = new Set(graph.nodes.map(n => n.id))
     } else {
-      // Apply text filter
       let candidateIds = filter.trim()
         ? new Set(graph.nodes.filter(n => fuzzyMatch(n.name, filter)).map(n => n.id))
         : new Set(graph.nodes.map(n => n.id))
 
-      // Apply folder filter
       if (folderFilter !== 'all') {
         candidateIds = new Set(
           [...candidateIds].filter(id => {
@@ -113,7 +104,6 @@ export function GraphPanel({ graph, loading, error, onReload }: Props) {
         )
       }
 
-      // Apply tag filter
       if (tagFilter !== 'all') {
         candidateIds = new Set(
           [...candidateIds].filter(id => {
@@ -124,9 +114,7 @@ export function GraphPanel({ graph, loading, error, onReload }: Props) {
         )
       }
 
-      // Apply min connections filter
       if (minConnections > 0) {
-        // Count connections for each node
         const connectionCount = new Map<string, number>()
         graph.links.forEach(l => {
           const lk = l as any
@@ -154,14 +142,21 @@ export function GraphPanel({ graph, loading, error, onReload }: Props) {
     }
   }, [graph, filter, folderFilter, tagFilter, communityFilter, minConnections])
 
-  // Auto-center on data load/change
+  // Debug: log filtered data changes
+  useEffect(() => {
+    console.log('[GraphPanel] Filtered data:', filtered.nodes.length, 'nodes,', filtered.links.length, 'links')
+  }, [filtered])
+
   useEffect(() => {
     if (filtered.nodes.length > 0 && fgRef.current) {
       fgRef.current.zoomToFit(600, 0.8)
+      // Force reheat to ensure simulation runs
+      fgRef.current.d3ReheatSimulation?.()
     }
   }, [filtered, graphKey])
 
   const handleNodeClick = useCallback(async (node: any) => {
+    console.log('[GraphPanel] Node clicked:', node)
     if (!view3d) {
       fgRef.current?.centerAt(node.x, node.y, 400)
       fgRef.current?.zoom(2.5, 400)
@@ -181,6 +176,79 @@ export function GraphPanel({ graph, loading, error, onReload }: Props) {
     setDrawerLoading(false)
   }, [view3d])
 
+  // Workaround: manual click detection since onNodeClick prop is not wired through the library chain
+  useEffect(() => {
+    if (!fgRef.current) return
+
+    const renderer = fgRef.current.renderer?.()
+    const scene = fgRef.current.scene?.()
+    const camera = fgRef.current.camera?.()
+    const canvas = renderer?.domElement
+    if (!canvas || !scene || !camera) return
+
+    const handleClick = (event: MouseEvent) => {
+      console.log('[GraphPanel] Click event fired', { clientX: event.clientX, clientY: event.clientY })
+      const rect = canvas.getBoundingClientRect()
+      console.log('[GraphPanel] Canvas rect:', { left: rect.left, top: rect.top, width: rect.width, height: rect.height })
+      const x = ((event.clientX - rect.left) / rect.width) * 2 - 1
+      const y = -((event.clientY - rect.top) / rect.height) * 2 + 1
+      console.log('[GraphPanel] NDC coords:', { x, y })
+
+      // Use three-render-objects' internal raycasting if available
+      // Fallback: manual raycast
+      const raycaster = new THREE.Raycaster()
+      raycaster.setFromCamera(new THREE.Vector2(x, y), camera)
+
+      // Find the graph group (the Group with many children)
+      const graphGroup = scene.children.find((child: any) => child.type === 'Group' && child.children.length > 100)
+      console.log('[GraphPanel] graphGroup found:', !!graphGroup, graphGroup?.children?.length)
+      if (!graphGroup) return
+
+      const intersects = raycaster.intersectObjects(graphGroup.children, true)
+      console.log('[GraphPanel] intersects graphGroup:', intersects.length)
+      if (intersects.length === 0) {
+        // Try intersecting the whole scene
+        const allIntersects = raycaster.intersectObjects(scene.children, true)
+        console.log('[GraphPanel] intersects scene:', allIntersects.length)
+        if (allIntersects.length > 0) {
+          const firstObj = allIntersects[0].object as THREE.Object3D & { __data?: any }
+          console.log('[GraphPanel] First scene intersect:', firstObj.type, 'hasData:', !!firstObj.__data)
+        }
+        return
+      }
+
+      // Find the first intersected object that has __data (node data)
+      for (const intersect of intersects) {
+        let obj: THREE.Object3D & { __data?: any; __graphObjType?: string } | null = intersect.object
+        // Traverse up to find the object with __data
+        while (obj && !obj.__data) {
+          obj = obj.parent as (THREE.Object3D & { __data?: any; __graphObjType?: string }) | null
+        }
+        console.log('[GraphPanel] intersected object:', obj?.type, 'hasData:', !!obj?.__data, 'graphObjType:', obj?.__graphObjType)
+        if (obj?.__data && obj.__graphObjType === 'node') {
+          console.log('[GraphPanel] Calling handleNodeClick with:', obj.__data)
+          handleNodeClick(obj.__data)
+          break
+        }
+      }
+    }
+
+    canvas.addEventListener('click', handleClick)
+    console.log('[GraphPanel] Click handler attached')
+    return () => {
+      canvas.removeEventListener('click', handleClick)
+      console.log('[GraphPanel] Click handler removed')
+    }
+  }, [fgRef.current, handleNodeClick, view3d])
+
+  // Expose ref for debugging - update when ForceGraph mounts
+  useEffect(() => {
+    if (fgRef.current) {
+      ;(window as any).__fgRef = fgRef.current
+    }
+    return () => { ;(window as any).__fgRef = null }
+  }, [fgRef.current])
+
   const closeDrawer = useCallback(() => {
     setSelectedNode(null)
     setDrawerContent(null)
@@ -191,7 +259,6 @@ export function GraphPanel({ graph, loading, error, onReload }: Props) {
     onReload()
   }, [onReload])
 
-  // Escape key to close drawer
   useEffect(() => {
     if (!selectedNode) return
     const handler = (e: KeyboardEvent) => { if (e.key === 'Escape') closeDrawer() }
@@ -199,31 +266,28 @@ export function GraphPanel({ graph, loading, error, onReload }: Props) {
     return () => window.removeEventListener('keydown', handler)
   }, [selectedNode, closeDrawer])
 
-  // 2D: Obsidian-like calm, stable graph
   const props2D = {
-    ref: fgRef,
     graphData: filtered,
-    nodeLabel: undefined, // No labels - clean visualization
+    nodeLabel: undefined,
     nodeColor: () => '#00e5ff',
     linkColor: () => '#1a1a4e',
     linkWidth: 0.5,
-    linkDirectionalParticles: 0, // No particles - calmer
+    linkDirectionalParticles: 0,
     backgroundColor: '#0a0a1a',
-    d3VelocityDecay: 0.4, // More damping
+    d3VelocityDecay: 0.4,
     d3AlphaDecay: 0.02,
-    d3AlphaMin: 0.001, // Stop simulation when settled
-    cooldownTicks: 200, // Longer cooldown then freeze
+    d3AlphaMin: 0.001,
+    cooldownTicks: 200,
     onNodeClick: handleNodeClick,
     enableNodeDrag: true,
-    width: containerSize.width || undefined,
-    height: containerSize.height || undefined,
+    width: containerSize.width,
+    height: containerSize.height,
   }
 
-  // 3D: Fixed camera controls, auto-center
   const props3D = {
-    ref: fgRef,
     graphData: filtered,
     nodeLabel: 'name',
+    nodeRelSize: 8,
     nodeColor: () => '#00e5ff',
     linkColor: () => '#1a1a4e',
     linkWidth: 0.5,
@@ -237,10 +301,13 @@ export function GraphPanel({ graph, loading, error, onReload }: Props) {
     cooldownTicks: 150,
     onNodeClick: handleNodeClick,
     enableNodeDrag: true,
-    enableNavigationControls: true, // Show zoom/rotate buttons
-    width: containerSize.width || undefined,
-    height: containerSize.height || undefined,
+    enableNavigationControls: true,
+    width: containerSize.width,
+    height: containerSize.height,
   }
+
+  // Debug: log when props change
+  console.log('[GraphPanel] Render:', { view3d, filteredNodes: filtered.nodes.length, filteredLinks: filtered.links.length, containerSize: JSON.stringify(containerSize), graphKey, firstNode: filtered.nodes[0], firstLink: filtered.links[0], filteredSample: JSON.stringify({nodes: filtered.nodes.slice(0,2), links: filtered.links.slice(0,2)}) })
 
   return (
     <div className="h-full flex flex-col" ref={panelRef}>
@@ -252,45 +319,31 @@ export function GraphPanel({ graph, loading, error, onReload }: Props) {
             placeholder="FILTER NODES..."
             value={filter}
             onChange={e => setFilter(e.target.value)}
-            className="bg-[#0a0a1a] border border-[#1a1a4e] rounded px-2 py-0.5 text-[10px]
-                       text-[#c8c8e0] w-32 outline-none focus:border-[#00e5ff] transition-colors
-                       placeholder:text-[#3a3a5a]"
+            className="bg-[#0a0a1a] border border-[#1a1a4e] rounded px-2 py-0.5 text-[10px] text-[#c8c8e0] w-32 outline-none focus:border-[#00e5ff] transition-colors placeholder:text-[#3a3a5a]"
           />
           <select
             value={folderFilter}
             onChange={e => setFolderFilter(e.target.value)}
-            className="bg-[#0a0a1a] border border-[#1a1a4e] rounded px-2 py-0.5 text-[10px]
-                       text-[#c8c8e0] outline-none focus:border-[#00e5ff] transition-colors
-                       w-32"
+            className="bg-[#0a0a1a] border border-[#1a1a4e] rounded px-2 py-0.5 text-[10px] text-[#c8c8e0] outline-none focus:border-[#00e5ff] transition-colors w-32"
           >
             <option value="all">ALL FOLDERS</option>
-            {filterOptions.folders.map(f => (
-              <option key={f} value={f}>{f}</option>
-            ))}
+            {filterOptions.folders.map(f => <option key={f} value={f}>{f}</option>)}
           </select>
           <select
             value={tagFilter}
             onChange={e => setTagFilter(e.target.value)}
-            className="bg-[#0a0a1a] border border-[#1a1a4e] rounded px-2 py-0.5 text-[10px]
-                       text-[#c8c8e0] outline-none focus:border-[#00e5ff] transition-colors
-                       w-24"
+            className="bg-[#0a0a1a] border border-[#1a1a4e] rounded px-2 py-0.5 text-[10px] text-[#c8c8e0] outline-none focus:border-[#00e5ff] transition-colors w-24"
           >
             <option value="all">ALL TAGS</option>
-            {filterOptions.tags.map(t => (
-              <option key={t} value={t}>{t}</option>
-            ))}
+            {filterOptions.tags.map(t => <option key={t} value={t}>{t}</option>)}
           </select>
           <select
             value={communityFilter}
             onChange={e => setCommunityFilter(e.target.value)}
-            className="bg-[#0a0a1a] border border-[#1a1a4e] rounded px-2 py-0.5 text-[10px]
-                       text-[#c8c8e0] outline-none focus:border-[#00e5ff] transition-colors
-                       w-28"
+            className="bg-[#0a0a1a] border border-[#1a1a4e] rounded px-2 py-0.5 text-[10px] text-[#c8c8e0] outline-none focus:border-[#00e5ff] transition-colors w-28"
           >
             <option value="all">ALL COMMUNITIES</option>
-            {filterOptions.communities.map(c => (
-              <option key={c} value={c}>{c}</option>
-            ))}
+            {filterOptions.communities.map(c => <option key={c} value={c}>{c}</option>)}
           </select>
           <input
             type="number"
@@ -299,9 +352,7 @@ export function GraphPanel({ graph, loading, error, onReload }: Props) {
             onChange={e => setMinConnections(Number(e.target.value))}
             min={0}
             max={100}
-            className="bg-[#0a0a1a] border border-[#1a1a4e] rounded px-2 py-0.5 text-[10px]
-                       text-[#c8c8e0] w-16 outline-none focus:border-[#00e5ff] transition-colors
-                       placeholder:text-[#3a3a5a]"
+            className="bg-[#0a0a1a] border border-[#1a1a4e] rounded px-2 py-0.5 text-[10px] text-[#c8c8e0] w-16 outline-none focus:border-[#00e5ff] transition-colors placeholder:text-[#3a3a5a]"
           />
           <button
             onClick={() => setView3d(v => !v)}
@@ -313,15 +364,14 @@ export function GraphPanel({ graph, loading, error, onReload }: Props) {
           <button
             onClick={handleReload}
             disabled={loading}
-            className="text-[9px] text-[#5a5a8a] hover:text-[#00e5ff] transition-colors cursor-pointer
-                       disabled:opacity-30"
+            className="text-[9px] text-[#5a5a8a] hover:text-[#00e5ff] transition-colors cursor-pointer disabled:opacity-30"
           >
             {loading ? 'LOADING...' : '⟳ REFRESH'}
           </button>
         </div>
       </div>
 
-      <div className="flex-1 relative overflow-hidden">
+      <div className="flex-1 relative">
         {error && (
           <div className="absolute inset-0 flex items-center justify-center bg-[#0a0a1a]/80 z-10">
             <div className="text-center px-4">
@@ -329,8 +379,7 @@ export function GraphPanel({ graph, loading, error, onReload }: Props) {
               <p className="text-[#5a5a8a] text-[10px] mb-3">{error}</p>
               <button
                 onClick={handleReload}
-                className="text-[10px] px-3 py-1 border border-[#1a1a4e] rounded
-                           text-[#00e5ff] hover:border-[#00e5ff] transition-colors cursor-pointer"
+                className="text-[10px] px-3 py-1 border border-[#1a1a4e] rounded text-[#00e5ff] hover:border-[#00e5ff] transition-colors cursor-pointer"
               >
                 RETRY
               </button>
@@ -344,38 +393,28 @@ export function GraphPanel({ graph, loading, error, onReload }: Props) {
           </div>
         )}
 
-        {filtered.nodes.length > 0 && (
-          <div className="absolute inset-0 z-10" ref={fgRef}>
+        {isMounted && filtered.nodes.length > 0 && containerSize.width > 0 && containerSize.height > 0 && (
+          <div className="absolute inset-0 z-10">
             {view3d
-              ? <ForceGraph3D {...props3D} key={`3d-${graphKey}`} />
-              : <ForceGraph2D {...props2D} key={`2d-${graphKey}`} />}
+              ? <ForceGraph3D {...props3D} ref={fgRef} />
+              : <ForceGraph2D {...props2D} ref={fgRef} />}
           </div>
         )}
 
-        {!loading && !error && filtered.nodes.length === 0 && (
+        {!loading && !error && filtered.nodes.length === 0 && isMounted && (
           <div className="absolute inset-0 flex items-center justify-center">
             <p className="text-[#5a5a8a] text-[10px]">No nodes match current filters</p>
           </div>
         )}
 
-        {/* Side drawer */}
         <div
-          className={`absolute top-0 right-0 h-full w-80 bg-[#0a0a1a]/95 border-l border-[#1a1a4e]
-                      flex flex-col transition-transform duration-300 ease-in-out z-20
-                      ${selectedNode ? 'translate-x-0' : 'translate-x-full'}`}
+          className={`absolute top-0 right-0 h-full w-80 bg-[#0a0a1a]/95 border-l border-[#1a1a4e] flex flex-col transition-transform duration-300 ease-in-out z-30 ${selectedNode ? 'translate-x-0 pointer-events-auto' : 'translate-x-full pointer-events-none'}`}
         >
           {selectedNode && (
             <>
               <div className="flex items-center justify-between px-4 py-2 border-b border-[#1a1a4e] shrink-0">
-                <span className="text-[10px] tracking-[0.15em] text-[#00e5ff] truncate">
-                  {selectedNode.name}
-                </span>
-                <button
-                  onClick={closeDrawer}
-                  className="text-[#5a5a8a] hover:text-[#ff1744] transition-colors cursor-pointer text-xs ml-2"
-                >
-                  ✕
-                </button>
+                <span className="text-[10px] tracking-[0.15em] text-[#00e5ff] truncate">{selectedNode.name}</span>
+                <button onClick={closeDrawer} className="text-[#5a5a8a] hover:text-[#ff1744] transition-colors cursor-pointer text-xs ml-2">✕</button>
               </div>
               <div className="flex-1 overflow-y-auto p-4">
                 {drawerLoading ? (
@@ -383,9 +422,7 @@ export function GraphPanel({ graph, loading, error, onReload }: Props) {
                     <span className="text-[#5a5a8a] text-[10px] tracking-wider">LOADING...</span>
                   </div>
                 ) : (
-                  <pre className="text-[11px] text-[#c8c8e0] font-mono whitespace-pre-wrap break-words leading-relaxed">
-                    {drawerContent}
-                  </pre>
+                  <pre className="text-[11px] text-[#c8c8e0] font-mono whitespace-pre-wrap break-words leading-relaxed">{drawerContent}</pre>
                 )}
               </div>
             </>
