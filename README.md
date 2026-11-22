@@ -198,7 +198,7 @@ npm run dev:backend  # Start backend with nodemon (port 3001)
 - [ ] Mnemosyne Memory Panel (read-only)
 - [ ] Observability Panel (token costs, health, agents)
 - [ ] Cron Job Management UI
-- [ ] Generic Agent Delegation Panel (FCC, Codex, Claude)
+- [ ] Generic Agent Delegation Panel (Codex, Claude)
 - [ ] Unit tests
 
 ## 📄 License
