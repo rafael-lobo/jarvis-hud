@@ -3,6 +3,10 @@ import { readFile, readdir } from 'fs/promises'
 import path from 'path'
 import { fileURLToPath } from 'url'
 import os from 'os'
+import { execFile } from 'child_process'
+import { promisify } from 'util'
+
+const execFileAsync = promisify(execFile)
 
 process.on('unhandledRejection', (reason, promise) => {
   console.error('Unhandled Rejection at:', promise, 'reason:', reason)
@@ -29,18 +33,35 @@ app.use((req, res, next) => {
   next()
 })
 
+// Get disk usage using df command
+async function getDiskUsage(diskPath = '/') {
+  try {
+    const { stdout } = await execFileAsync('df', ['-B1', diskPath])
+    const lines = stdout.trim().split('\n')
+    if (lines.length >= 2) {
+      const parts = lines[1].split(/\s+/)
+      const total = parseInt(parts[1], 10)
+      const used = parseInt(parts[2], 10)
+      const percentage = Math.round((used / total) * 100)
+      return { total, used, percentage }
+    }
+  } catch (err) {
+    console.error('Failed to get disk usage:', err)
+  }
+  // Fallback values
+  return { total: 0, used: 0, percentage: 0 }
+}
+
 // System resources endpoint
-app.get('/api/system/resources', (req, res) => {
+app.get('/api/system/resources', async (req, res) => {
   const cpus = os.cpus()
   const totalMem = os.totalmem()
   const freeMem = os.freemem()
   const usedMem = totalMem - freeMem
   const memPercentage = Math.round((usedMem / totalMem) * 100)
 
-  // Get disk usage (approximate using root filesystem)
-  const diskTotal = 39990112256 // 40GB approx
-  const diskUsed = 28500598784 // 28.5GB approx
-  const diskPercentage = Math.round((diskUsed / diskTotal) * 100)
+  // Get real disk usage
+  const disk = await getDiskUsage('/')
 
   // Calculate CPU usage (average across cores)
   let totalIdle = 0
@@ -56,7 +77,7 @@ app.get('/api/system/resources', (req, res) => {
   res.json({
     cpu: { usage: cpuUsage, cores: cpus.length },
     memory: { used: usedMem, total: totalMem, percentage: memPercentage },
-    disk: { used: diskUsed, total: diskTotal, percentage: diskPercentage },
+    disk: { used: disk.used, total: disk.total, percentage: disk.percentage },
     timestamp: Date.now()
   })
 })

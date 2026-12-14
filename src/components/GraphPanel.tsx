@@ -1,5 +1,4 @@
 import { useState, useRef, useCallback, useEffect, useMemo } from 'react'
-import * as THREE from 'three'
 import type { GraphData, GraphNode } from '../types'
 import ForceGraph2D from 'react-force-graph-2d'
 import ForceGraph3D from 'react-force-graph-3d'
@@ -25,7 +24,6 @@ function fuzzyMatch(text: string, query: string) {
 function extractFilters(nodes: GraphNode[]) {
   const folders = new Set<string>()
   const tags = new Set<string>()
-  const communities = new Set<string>()
 
   nodes.forEach(node => {
     if (node.name.includes('/')) {
@@ -43,7 +41,6 @@ function extractFilters(nodes: GraphNode[]) {
   return {
     folders: Array.from(folders).sort(),
     tags: Array.from(tags).sort(),
-    communities: Array.from(communities).sort(),
   }
 }
 
@@ -56,15 +53,15 @@ export function GraphPanel({ graph, loading, error, onReload }: Props) {
   const [filter, setFilter] = useState('')
   const [folderFilter, setFolderFilter] = useState<string>('all')
   const [tagFilter, setTagFilter] = useState<string>('all')
-  const [communityFilter, setCommunityFilter] = useState<string>('all')
   const [minConnections, setMinConnections] = useState<number>(0)
-  const [view3d, setView3d] = useState(true)
+  const [view3d, setView3d] = useState(false) // 2D default per spec
   const [graphKey, setGraphKey] = useState(0)
-  const [containerSize, setContainerSize] = useState({ width: 0, height: 0 })
+  const [containerSize, setContainerSize] = useState({ width: 400, height: 400 })
   const [isMounted, setIsMounted] = useState(false)
 
   const filterOptions = useMemo(() => extractFilters(graph.nodes), [graph.nodes])
 
+  // ResizeObserver for proper sizing, especially when panel expands from collapsed
   useEffect(() => {
     setIsMounted(true)
     const panel = panelRef.current
@@ -80,13 +77,26 @@ export function GraphPanel({ graph, loading, error, onReload }: Props) {
     })
 
     resizeObserver.observe(panel)
+    // Also trigger initial measure
+    const { width, height } = panel.getBoundingClientRect()
+    if (width > 0 && height > 0) {
+      setContainerSize({ width, height })
+    }
     return () => resizeObserver.disconnect()
   }, [])
+
+  // Force size update when panel expands (containerSize goes from 0 to >0)
+  useEffect(() => {
+    if (containerSize.width > 0 && containerSize.height > 0 && fgRef.current) {
+      fgRef.current.width(containerSize.width)
+      fgRef.current.height(containerSize.height)
+    }
+  }, [containerSize, graphKey])
 
   const filtered = useMemo(() => {
     let filteredIds = new Set<string>()
 
-    if (!filter.trim() && folderFilter === 'all' && tagFilter === 'all' && communityFilter === 'all' && minConnections === 0) {
+    if (!filter.trim() && folderFilter === 'all' && tagFilter === 'all' && minConnections === 0) {
       filteredIds = new Set(graph.nodes.map(n => n.id))
     } else {
       let candidateIds = filter.trim()
@@ -140,23 +150,20 @@ export function GraphPanel({ graph, loading, error, onReload }: Props) {
         return filteredIds.has(src) && filteredIds.has(tgt)
       }),
     }
-  }, [graph, filter, folderFilter, tagFilter, communityFilter, minConnections])
+  }, [graph, filter, folderFilter, tagFilter, minConnections])
 
-  // Debug: log filtered data changes
+  // Zoom to fit and reheat simulation when data changes
   useEffect(() => {
-    console.log('[GraphPanel] Filtered data:', filtered.nodes.length, 'nodes,', filtered.links.length, 'links')
-  }, [filtered])
-
-  useEffect(() => {
-    if (filtered.nodes.length > 0 && fgRef.current) {
+    if (isMounted && filtered.nodes.length > 0 && fgRef.current) {
+      fgRef.current.width(containerSize.width)
+      fgRef.current.height(containerSize.height)
       fgRef.current.zoomToFit(600, 0.8)
-      // Force reheat to ensure simulation runs
       fgRef.current.d3ReheatSimulation?.()
     }
-  }, [filtered, graphKey])
+  }, [filtered, graphKey, isMounted, containerSize])
 
+  // Handle node click using library's onNodeClick prop
   const handleNodeClick = useCallback(async (node: any) => {
-    console.log('[GraphPanel] Node clicked:', node)
     if (!view3d) {
       fgRef.current?.centerAt(node.x, node.y, 400)
       fgRef.current?.zoom(2.5, 400)
@@ -176,72 +183,7 @@ export function GraphPanel({ graph, loading, error, onReload }: Props) {
     setDrawerLoading(false)
   }, [view3d])
 
-  // Workaround: manual click detection since onNodeClick prop is not wired through the library chain
-  useEffect(() => {
-    if (!fgRef.current) return
-
-    const renderer = fgRef.current.renderer?.()
-    const scene = fgRef.current.scene?.()
-    const camera = fgRef.current.camera?.()
-    const canvas = renderer?.domElement
-    if (!canvas || !scene || !camera) return
-
-    const handleClick = (event: MouseEvent) => {
-      console.log('[GraphPanel] Click event fired', { clientX: event.clientX, clientY: event.clientY })
-      const rect = canvas.getBoundingClientRect()
-      console.log('[GraphPanel] Canvas rect:', { left: rect.left, top: rect.top, width: rect.width, height: rect.height })
-      const x = ((event.clientX - rect.left) / rect.width) * 2 - 1
-      const y = -((event.clientY - rect.top) / rect.height) * 2 + 1
-      console.log('[GraphPanel] NDC coords:', { x, y })
-
-      // Use three-render-objects' internal raycasting if available
-      // Fallback: manual raycast
-      const raycaster = new THREE.Raycaster()
-      raycaster.setFromCamera(new THREE.Vector2(x, y), camera)
-
-      // Find the graph group (the Group with many children)
-      const graphGroup = scene.children.find((child: any) => child.type === 'Group' && child.children.length > 100)
-      console.log('[GraphPanel] graphGroup found:', !!graphGroup, graphGroup?.children?.length)
-      if (!graphGroup) return
-
-      const intersects = raycaster.intersectObjects(graphGroup.children, true)
-      console.log('[GraphPanel] intersects graphGroup:', intersects.length)
-      if (intersects.length === 0) {
-        // Try intersecting the whole scene
-        const allIntersects = raycaster.intersectObjects(scene.children, true)
-        console.log('[GraphPanel] intersects scene:', allIntersects.length)
-        if (allIntersects.length > 0) {
-          const firstObj = allIntersects[0].object as THREE.Object3D & { __data?: any }
-          console.log('[GraphPanel] First scene intersect:', firstObj.type, 'hasData:', !!firstObj.__data)
-        }
-        return
-      }
-
-      // Find the first intersected object that has __data (node data)
-      for (const intersect of intersects) {
-        let obj: THREE.Object3D & { __data?: any; __graphObjType?: string } | null = intersect.object
-        // Traverse up to find the object with __data
-        while (obj && !obj.__data) {
-          obj = obj.parent as (THREE.Object3D & { __data?: any; __graphObjType?: string }) | null
-        }
-        console.log('[GraphPanel] intersected object:', obj?.type, 'hasData:', !!obj?.__data, 'graphObjType:', obj?.__graphObjType)
-        if (obj?.__data && obj.__graphObjType === 'node') {
-          console.log('[GraphPanel] Calling handleNodeClick with:', obj.__data)
-          handleNodeClick(obj.__data)
-          break
-        }
-      }
-    }
-
-    canvas.addEventListener('click', handleClick)
-    console.log('[GraphPanel] Click handler attached')
-    return () => {
-      canvas.removeEventListener('click', handleClick)
-      console.log('[GraphPanel] Click handler removed')
-    }
-  }, [fgRef.current, handleNodeClick, view3d])
-
-  // Expose ref for debugging - update when ForceGraph mounts
+  // Expose ref for debugging
   useEffect(() => {
     if (fgRef.current) {
       ;(window as any).__fgRef = fgRef.current
@@ -266,6 +208,7 @@ export function GraphPanel({ graph, loading, error, onReload }: Props) {
     return () => window.removeEventListener('keydown', handler)
   }, [selectedNode, closeDrawer])
 
+  // 2D props - calm physics, uniform cyan nodes, no labels
   const props2D = {
     graphData: filtered,
     nodeLabel: undefined,
@@ -284,16 +227,15 @@ export function GraphPanel({ graph, loading, error, onReload }: Props) {
     height: containerSize.height,
   }
 
+  // 3D props - no labels, same uniform styling
   const props3D = {
     graphData: filtered,
-    nodeLabel: 'name',
+    nodeLabel: undefined,
     nodeRelSize: 8,
     nodeColor: () => '#00e5ff',
     linkColor: () => '#1a1a4e',
     linkWidth: 0.5,
-    linkDirectionalParticles: 1,
-    linkDirectionalParticleSpeed: 0.005,
-    linkDirectionalParticleColor: () => '#00e5ff',
+    linkDirectionalParticles: 0,
     backgroundColor: '#0a0a1a',
     d3VelocityDecay: 0.3,
     d3AlphaDecay: 0.02,
@@ -305,9 +247,6 @@ export function GraphPanel({ graph, loading, error, onReload }: Props) {
     width: containerSize.width,
     height: containerSize.height,
   }
-
-  // Debug: log when props change
-  console.log('[GraphPanel] Render:', { view3d, filteredNodes: filtered.nodes.length, filteredLinks: filtered.links.length, containerSize: JSON.stringify(containerSize), graphKey, firstNode: filtered.nodes[0], firstLink: filtered.links[0], filteredSample: JSON.stringify({nodes: filtered.nodes.slice(0,2), links: filtered.links.slice(0,2)}) })
 
   return (
     <div className="h-full flex flex-col" ref={panelRef}>
@@ -336,14 +275,6 @@ export function GraphPanel({ graph, loading, error, onReload }: Props) {
           >
             <option value="all">ALL TAGS</option>
             {filterOptions.tags.map(t => <option key={t} value={t}>{t}</option>)}
-          </select>
-          <select
-            value={communityFilter}
-            onChange={e => setCommunityFilter(e.target.value)}
-            className="bg-[#0a0a1a] border border-[#1a1a4e] rounded px-2 py-0.5 text-[10px] text-[#c8c8e0] outline-none focus:border-[#00e5ff] transition-colors w-28"
-          >
-            <option value="all">ALL COMMUNITIES</option>
-            {filterOptions.communities.map(c => <option key={c} value={c}>{c}</option>)}
           </select>
           <input
             type="number"
@@ -407,8 +338,9 @@ export function GraphPanel({ graph, loading, error, onReload }: Props) {
           </div>
         )}
 
+        {/* Drawer - z-40 to appear above graph (z-10) */}
         <div
-          className={`absolute top-0 right-0 h-full w-80 bg-[#0a0a1a]/95 border-l border-[#1a1a4e] flex flex-col transition-transform duration-300 ease-in-out z-30 ${selectedNode ? 'translate-x-0 pointer-events-auto' : 'translate-x-full pointer-events-none'}`}
+          className={`absolute top-0 right-0 h-full w-80 bg-[#0a0a1a]/95 border-l border-[#1a1a4e] flex flex-col transition-transform duration-300 ease-in-out z-40 ${selectedNode ? 'translate-x-0 pointer-events-auto' : 'translate-x-full pointer-events-none'}`}
         >
           {selectedNode && (
             <>
